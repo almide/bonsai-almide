@@ -10,19 +10,48 @@ const inMemory = new Map();
 const sizeOf = name => MODELS.find(m => m.name === name).size;
 const address = name => `https://huggingface.co/prism-ml/Ternary-Bonsai-2-${name}-gguf/resolve/main/Ternary-Bonsai-2-${name}-Q2_0.gguf`;
 const store = () => Promise.resolve(globalThis.caches?.open(CACHE)).catch(() => null);
+const fileOf = name => `${CACHE}-${name}.gguf`;
 
-async function saved(name) {
-  const file = await (await (await store())?.match(address(name)))?.blob();
-  return file?.size === sizeOf(name) ? file : null;
+async function onDisk(name) {
+  try {
+    const dir = await navigator.storage.getDirectory();
+    const file = await (await dir.getFileHandle(fileOf(name))).getFile();
+    return file.size === sizeOf(name) ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+async function inCache(name) {
+  const kept = await (await store())?.match(address(name)).catch(() => null);
+  return Number(kept?.headers.get('content-length')) === sizeOf(name);
 }
 
 export async function held(name) {
-  return inMemory.has(name) || Boolean(await saved(name).catch(() => null));
+  return inMemory.has(name) || Boolean(await onDisk(name)) || await inCache(name);
 }
 
 export async function remove(name) {
   inMemory.delete(name);
   await (await store())?.delete(address(name));
+  await (await navigator.storage?.getDirectory?.().catch(() => null))?.removeEntry(fileOf(name)).catch(() => {});
+}
+
+function toDisk(name, report, signal) {
+  const total = sizeOf(name);
+  return new Promise((done, fail) => {
+    const worker = new Worker(new URL('./store.js', import.meta.url));
+    const end = () => { worker.terminate(); signal.removeEventListener('abort', halt); };
+    const halt = () => worker.postMessage({ stop: true });
+    signal.addEventListener('abort', halt);
+    worker.onmessage = ({ data }) => {
+      if (data.at !== undefined) report(data.at, total);
+      else if (data.done) { end(); report(total, total); done(); }
+      else { end(); fail(data.failed === 'abort' ? new DOMException('stopped', 'AbortError') : new Error(data.failed)); }
+    };
+    worker.onerror = event => { event.preventDefault(); end(); fail(new Error('nodisk')); };
+    worker.postMessage({ url: address(name), file: fileOf(name), total, cache: CACHE });
+  });
 }
 
 async function body(name, report, signal) {
@@ -57,15 +86,16 @@ async function intoMemory(stream, total) {
 
 export async function download(name, report, signal) {
   const total = sizeOf(name);
-  const cache = await store();
   const room = await navigator.storage?.estimate?.().catch(() => null);
-  if (cache && (!room || room.quota - room.usage > total * 1.1)) {
+  if (room && room.quota - room.usage < total * 1.05 && !await inCache(name)) throw new Error(t('noRoom'));
+  if (globalThis.FileSystemFileHandle && navigator.storage?.getDirectory) {
     try {
-      await cache.put(address(name), new Response(await body(name, report, signal), { headers: { 'content-length': String(total) } }));
+      await toDisk(name, report, signal);
+      navigator.storage.persist?.().catch(() => {});
+      return;
     } catch (error) {
-      if (signal.aborted || !/Cache/.test(error.message)) throw error;
+      if (signal.aborted || error.message !== 'nodisk') throw error;
     }
-    if (await saved(name).catch(() => null)) return;
   }
   inMemory.set(name, await intoMemory(await body(name, report, signal), total));
 }
@@ -73,7 +103,8 @@ export async function download(name, report, signal) {
 export async function reader(name) {
   const pieces = inMemory.get(name);
   if (!pieces) {
-    const file = await saved(name);
+    if (!await onDisk(name) && await inCache(name)) await toDisk(name, () => {}, new AbortController().signal);
+    const file = await onDisk(name);
     if (!file) throw new Error(t('gone'));
     return async (at, size) => new Uint8Array(await file.slice(at, at + size).arrayBuffer());
   }
