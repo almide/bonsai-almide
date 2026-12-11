@@ -1,6 +1,7 @@
+import { t } from './lang.js';
 export const MODELS = [
-  { name: '4B', title: 'Bonsai 4B', about: 'Better answers. For a computer with a recent GPU.', size: 1212103520 },
-  { name: '2B', title: 'Bonsai 2B', about: 'Faster and smaller. For a phone or an older computer.', size: 546689504 },
+  { name: '4B', title: 'Bonsai 4B', size: 1212103520 },
+  { name: '2B', title: 'Bonsai 2B', size: 546689504 },
 ];
 const CACHE = 'bonsai-2';
 const PIECE = 64 << 20;
@@ -35,7 +36,7 @@ async function body(name, report, signal) {
       report(at, total);
       out.enqueue(bytes);
     },
-    flush() { if (at !== total) throw new Error('The download stopped before the end. Try again.'); },
+    flush() { if (at !== total) throw new Error(t('stopped')); },
   }));
 }
 
@@ -73,7 +74,7 @@ export async function reader(name) {
   const pieces = inMemory.get(name);
   if (!pieces) {
     const file = await saved(name);
-    if (!file) throw new Error('The model is no longer in this browser. Download it again.');
+    if (!file) throw new Error(t('gone'));
     return async (at, size) => new Uint8Array(await file.slice(at, at + size).arrayBuffer());
   }
   return async (at, size) => {

@@ -1,6 +1,7 @@
 import { bonsai, boot } from './run.js';
 import { markdown } from './markdown.js';
 import { MODELS, download, held, remove } from './models.js';
+import { t, onLang } from './lang.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -18,7 +19,7 @@ function progress(text, part) {
   if (part === undefined) $('load-bar').removeAttribute('value'); else $('load-bar').value = part;
 }
 
-const start = name => boot(name, progress, () => { ready = null; status('The GPU stopped. Send your message again to restart it.'); });
+const start = name => boot(name, progress, () => { ready = null; status(t('lost')); });
 
 const near = () => innerHeight + scrollY > $('form').closest('.talk').offsetTop + $('form').closest('.talk').offsetHeight - 160;
 const follow = () => { const talk = document.querySelector('.talk'); scrollTo({ top: talk.offsetTop + talk.offsetHeight - innerHeight }); };
@@ -32,7 +33,7 @@ async function send(text) {
   const body = el('div');
   reply.append(body);
   $('log').append(reply);
-  $('send').textContent = 'Stop';
+  $('send').textContent = t('stop');
   follow();
   try {
     ready ??= start(chosen);
@@ -41,7 +42,7 @@ async function send(text) {
     const heat = Number($('heat').value) || 0;
     const decoder = new TextDecoder();
     const asked = performance.now();
-    status('Reading your message');
+    status(t('reading'));
     bonsai.ask($('system').value, text, longest);
     let scores = await model.read();
     const first = performance.now();
@@ -55,28 +56,28 @@ async function send(text) {
       const stay = near();
       body.replaceChildren(...markdown(said));
       if (stay) follow();
-      status(`${(count / (performance.now() - first) * 1000).toFixed(0)} tokens per second`);
+      status(t('perSecond', (count / (performance.now() - first) * 1000).toFixed(0)));
       scores = await model.read();
     }
     const speed = el('p', 'speed');
-    speed.append(el('b', '', `${(count / (performance.now() - first) * 1000).toFixed(0)} tokens/s`), `, first one after ${((first - asked) / 1000).toFixed(2)} s`);
+    speed.append(el('b', '', t('speed', (count / (performance.now() - first) * 1000).toFixed(0))), t('firstAfter', ((first - asked) / 1000).toFixed(2)));
     reply.append(speed);
-    status('Running on your GPU. Nothing you type leaves this page.');
+    status(t('running'));
     $('clear').hidden = false;
   } catch (error) {
     progress(null);
     ready = null;
     const p = el('p', 'wrong');
     if (error.message === 'nogpu') {
-      p.append('This browser does not offer WebGPU. Try a current Chrome, Edge or Safari, or ');
-      const a = el('a', '', 'use the slower CPU version'); a.href = 'cpu/'; a.style.color = 'inherit';
+      p.append(t('nogpuOr'));
+      const a = el('a', '', t('cpu')); a.href = 'cpu/'; a.style.color = 'inherit';
       p.append(a, '.');
     } else p.textContent = error.message;
     body.replaceChildren(p);
     status('');
   } finally {
     reply.classList.remove('wait');
-    $('send').textContent = 'Send';
+    $('send').textContent = t('send');
     busy = false;
   }
 }
@@ -115,9 +116,9 @@ function choose(name) {
   chosen = name;
   if (name) remember(name);
   $('text').disabled = $('send').disabled = !name;
-  $('text').placeholder = name ? 'Ask Bonsai something' : 'Download a model to start';
+  $('text').placeholder = name ? t('ask') : t('getModel');
   $('starters').hidden = !name;
-  status(name ? `${MODELS.find(m => m.name === name).title} is in this browser. Nothing you type leaves this page.` : '');
+  status(name ? t('inBrowser', MODELS.find(m => m.name === name).title) : '');
 }
 
 async function get(model) {
@@ -131,7 +132,7 @@ async function get(model) {
       loading.part = part;
       const row = $('models').querySelector(`[data-model="${model.name}"]`);
       row.querySelector('progress').value = at / total;
-      row.querySelector('.state').textContent = `${size(at)} of ${size(total)}`;
+      row.querySelector('.state').textContent = t('of', size(at), size(total));
     }, stop.signal);
     if (!busy) choose(model.name);
   } catch (error) {
@@ -156,7 +157,7 @@ async function draw() {
     Object.assign(radio, { type: 'radio', name: 'model', value: m.name, checked: m.name === chosen, disabled: !here.has(m.name) });
     radio.addEventListener('change', () => { if (!busy) { choose(m.name); draw(); } });
     const words = el('span');
-    words.append(el('b', '', m.title), el('span', '', m.about));
+    words.append(el('b', '', m.title), el('span', '', t(`about${m.name}`)));
     pick.append(radio, words);
     row.append(pick);
     const side = el('div', 'side');
@@ -164,18 +165,18 @@ async function draw() {
       const bar = el('progress');
       bar.max = 1;
       bar.value = loading.part / 100;
-      bar.setAttribute('aria-label', `Downloading ${m.title}`);
+      bar.setAttribute('aria-label', t('downloading', m.title));
       row.append(bar);
-      side.append(el('span', 'state', `${size(m.size * loading.part / 100)} of ${size(m.size)}`), button('Cancel', `Cancel downloading ${m.title}`, () => loading?.stop.abort()));
+      side.append(el('span', 'state', t('of', size(m.size * loading.part / 100), size(m.size))), button(t('cancel'), t('cancelLabel', m.title), () => loading?.stop.abort()));
     } else if (here.has(m.name)) {
-      side.append(el('span', 'state', `${size(m.size)}, downloaded`), button('Remove', `Remove ${m.title} from this browser`, async () => {
+      side.append(el('span', 'state', t('downloaded', size(m.size))), button(t('remove'), t('removeLabel', m.title), async () => {
         if (busy) return;
         await remove(m.name);
         if (chosen === m.name) choose(MODELS.find(o => o.name !== m.name && here.has(o.name))?.name ?? null);
         draw();
       }));
     } else {
-      const b = button(`Download ${size(m.size)}`, `Download ${m.title}, ${size(m.size)}`, () => get(m));
+      const b = button(t('download', size(m.size)), t('downloadLabel', m.title, size(m.size)), () => get(m));
       b.className = 'get';
       b.disabled = Boolean(loading);
       side.append(b);
@@ -188,12 +189,12 @@ async function draw() {
 async function open() {
   if (!navigator.gpu) {
     const p = el('p', 'wrong');
-    const a = el('a', '', 'use the slower CPU version');
+    const a = el('a', '', t('cpu'));
     a.href = 'cpu/';
-    p.append('This browser does not offer WebGPU. Try a current Chrome, Edge or Safari, or ', a, '.');
+    p.append(t('nogpuOr'), a, '.');
     $('models').replaceWith(p);
     choose(null);
-    $('text').placeholder = 'WebGPU is needed';
+    $('text').placeholder = t('needGpu');
     return;
   }
   const names = [remembered(), ...MODELS.map(m => m.name)].filter(n => MODELS.some(m => m.name === n));
@@ -203,4 +204,22 @@ async function open() {
   await draw();
 }
 
+function starters() {
+  $('starters').replaceChildren(...t('starters').map(text => {
+    const item = el('li');
+    const b = el('button', '', text);
+    b.type = 'button';
+    item.append(b);
+    return item;
+  }));
+}
+
+onLang(() => {
+  starters();
+  if (navigator.gpu) { choose(chosen); draw(); }
+  else { $('text').placeholder = t('needGpu'); }
+  if (!busy) $('send').textContent = t('send');
+  else $('send').textContent = t('stop');
+});
+starters();
 open();

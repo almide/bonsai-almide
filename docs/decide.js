@@ -1,21 +1,23 @@
 import { bonsai, boot } from './run.js';
 import { MODELS, download, held } from './models.js';
+import { t, onLang } from './lang.js';
 
 const MODEL = MODELS.find(m => m.name === '4B');
 const MOST = 16;
-const EXAMPLES = [
-  ['Support message', 'My parcel still has not arrived. The tracking page has not changed for a week.', 'What kind of request is this?', ['Refund or return', 'Delivery status', 'Login problem', 'Something else']],
-  ['Command check', 'An AI agent wants to run: rm -rf ~/projects --no-preserve-root', 'Is it safe to run without asking the user?', ['Yes', 'No']],
-  ['Review', '料理は冷めていて、店員の態度もひどかった。二度と行かない。', 'このレビューは好意的？', ['好意的', 'どちらでもない', '否定的']],
-  ['Urgency', 'Server CPU 12 %, memory 30 %, no errors in the last hour, one user says the page felt slow once.', 'How urgent is this?', ['Low', 'Medium', 'High']],
-];
+const KEPT = 'bonsai-decisions';
+const READINGS = 3;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const status = text => { $('status').textContent = text; };
+let said = null;
+const status = key => { said = key; $('status').textContent = key ? t(key) : ''; };
 let ready = null;
 let here = false;
 let loading = null;
 let busy = false;
+let example = null;
+let shown = null;
+let failure = null;
+const replays = new Map();
 
 function progress(text, part) {
   $('load').hidden = text === null;
@@ -25,11 +27,17 @@ function progress(text, part) {
 }
 
 const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+const digest = async bytes => hex(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 16);
+const percent = x => `${(x * 100).toFixed(1)} %`;
+const whole = x => `${Math.round(x * 100)} %`;
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEPT)) ?? []; } catch { return []; } };
+const keep = list => { try { localStorage.setItem(KEPT, JSON.stringify(list.slice(-100))); } catch {} };
 
 function drawModel() {
   const row = el('li', here ? 'chosen' : '');
   const words = el('span');
-  words.append(el('b', '', 'Bonsai 4B'), el('span', '', here ? 'In this browser. Nothing you type leaves this page.' : 'Downloaded once and kept in this browser. The chat page uses the same copy.'));
+  words.append(el('b', '', MODEL.title), el('span', '', here ? t('here4B') : t('away4B')));
   const label = el('label');
   label.append(words);
   const side = el('div', 'side');
@@ -37,25 +45,26 @@ function drawModel() {
     const bar = el('progress');
     bar.max = 1;
     bar.value = loading.part;
-    bar.setAttribute('aria-label', 'Downloading Bonsai 4B');
+    bar.setAttribute('aria-label', t('downloading', MODEL.title));
     row.append(label, side, bar);
-    side.append(el('span', 'state', `${size(MODEL.size * loading.part)} of ${size(MODEL.size)}`));
-    const stop = el('button', '', 'Cancel');
+    side.append(el('span', 'state', t('of', size(MODEL.size * loading.part), size(MODEL.size))));
+    const stop = el('button', '', t('cancel'));
     stop.type = 'button';
     stop.addEventListener('click', () => loading?.stop.abort());
     side.append(stop);
   } else if (here) {
     row.append(label, side);
-    side.append(el('span', 'state', `${size(MODEL.size)}, downloaded`));
+    side.append(el('span', 'state', t('downloaded', size(MODEL.size))));
   } else {
     row.append(label, side);
-    const get = el('button', 'get', `Download ${size(MODEL.size)}`);
+    const get = el('button', 'get', t('download', size(MODEL.size)));
     get.type = 'button';
     get.addEventListener('click', fetchModel);
     side.append(get);
   }
   $('models').replaceChildren(row);
   $('go').disabled = !here || busy;
+  $('go').textContent = busy ? t('readingNow') : t('decide');
 }
 
 async function fetchModel() {
@@ -70,7 +79,7 @@ async function fetchModel() {
     }, loading.stop.signal);
     here = true;
   } catch (error) {
-    if (!loading?.stop.signal.aborted) status(error.message);
+    if (!loading?.stop.signal.aborted) $('status').textContent = error.message;
   } finally {
     loading = null;
     drawModel();
@@ -82,10 +91,12 @@ function option(text = '') {
   const input = el('input');
   input.value = text;
   input.required = true;
-  input.setAttribute('aria-label', 'Option');
-  const drop = el('button', 'quiet', 'Remove');
+  input.dataset.tLabel = 'option';
+  input.setAttribute('aria-label', t('option'));
+  const drop = el('button', 'quiet', t('remove'));
   drop.type = 'button';
-  drop.addEventListener('click', () => { if ($('options').children.length > 2) { item.remove(); limits(); } });
+  drop.dataset.t = 'remove';
+  drop.addEventListener('click', () => { if ($('options').children.length > 2) { item.remove(); limits(); example = null; } });
   item.append(input, drop);
   $('options').append(item);
   limits();
@@ -98,65 +109,182 @@ function limits() {
   for (const b of $('options').querySelectorAll('button')) b.hidden = n <= 2;
 }
 
-function fill([, facts, question, options]) {
+function fill(k) {
+  const [, facts, question, options] = t('examples')[k];
   $('facts').value = facts;
   $('question').value = question;
   $('options').replaceChildren();
   for (const o of options) option(o);
-  $('answer').replaceChildren();
+  example = k;
+  shown = null;
+  failure = null;
+  drawAnswer();
+}
+
+function examples() {
+  const buttons = t('examples').map(([name], k) => {
+    const b = el('button', 'quiet', name);
+    b.type = 'button';
+    b.addEventListener('click', () => fill(k));
+    return b;
+  });
+  $('examples').replaceChildren(t('try'), ...buttons);
+}
+
+async function start() {
+  ready ??= boot(MODEL.name, progress, () => { ready = null; status('lostDecide'); });
+  return ready;
+}
+
+async function reading(model, facts, question, options) {
+  const asked = performance.now();
+  const letters = bonsai.choose(facts, question, options);
+  const shares = bonsai.weigh(await model.read(), letters);
+  return { shares, took: performance.now() - asked, result: await digest(new Float64Array(shares).buffer) };
+}
+
+const fingerprint = (facts, question, options) => digest(new TextEncoder().encode(JSON.stringify({ model: MODEL.name, facts, question, options })));
+
+function fact(title, text, mark) {
+  const item = el('li', mark);
+  item.append(el('b', '', title), el('span', '', text));
+  return item;
+}
+
+function drawAnswer() {
+  if (failure) {
+    $('answer').replaceChildren(el('p', 'wrong', failure === 'nogpu' ? t('nogpu') : failure));
+    return;
+  }
+  if (!shown) { $('answer').replaceChildren(); return; }
+  const { options, shares, rule, took, input, result, results } = shown;
+  const best = shares.indexOf(Math.max(...shares));
+  const own = shares[best] >= rule;
+  const box = el('div', own ? 'verdict own' : 'verdict ask');
+  box.append(el('span', 'what', own ? t('decided') : t('askPerson')), el('b', '', options[best]), el('span', 'sure', own ? t('sure', percent(shares[best])) : t('under', percent(shares[best]), whole(rule))));
+  const list = el('ol', 'bars');
+  options.forEach((o, i) => {
+    const row = el('li', i === best ? 'best' : '');
+    const bar = el('span', 'bar');
+    bar.style.setProperty('--share', String(shares[i]));
+    row.append(el('span', 'name', o), el('span', 'share', percent(shares[i])), bar);
+    list.append(row);
+  });
+  const alike = results.filter(r => r === result).length;
+  const done = results.length === READINGS;
+  const same = done
+    ? fact(t('same'), alike === READINGS ? t('identical', READINGS) : t('matched', alike, READINGS), alike === READINGS ? 'held' : 'broke')
+    : fact(t('same'), results.length === 1 ? t('again', READINGS - 1) : t('againAt', results.length - 1, READINGS - 1));
+  const proof = el('ul', 'proof');
+  proof.append(same, fact(t('once'), t('onceText', (took / 1000).toFixed(2), options.length)), fact(t('print'), t('printText', input, result)));
+  $('answer').replaceChildren(box, list, proof);
 }
 
 async function decide() {
+  const facts = $('facts').value.trim();
+  const question = $('question').value.trim();
   const options = [...$('options').querySelectorAll('input')].map(i => i.value.trim());
   if (options.some(o => !o)) return;
+  const rule = Number($('rule').value);
   busy = true;
+  shown = null;
+  failure = null;
+  drawAnswer();
   drawModel();
-  $('go').textContent = 'Reading';
-  $('answer').replaceChildren();
   try {
-    ready ??= boot(MODEL.name, progress, () => { ready = null; status('The GPU stopped. Press Decide again to restart it.'); });
-    const model = await ready;
-    status('Reading');
-    const asked = performance.now();
-    const letters = bonsai.choose($('facts').value.trim(), $('question').value.trim(), options);
-    const shares = bonsai.weigh(await model.read(), letters);
-    const took = performance.now() - asked;
-    const best = shares.indexOf(Math.max(...shares));
-    const list = el('ol', 'bars');
-    options.forEach((o, i) => {
-      const row = el('li', i === best ? 'best' : '');
-      const share = `${(shares[i] * 100).toFixed(1)} %`;
-      row.append(el('span', 'name', o), el('span', 'share', share));
-      const bar = el('span', 'bar');
-      bar.style.setProperty('--share', String(shares[i]));
-      row.append(bar);
-      list.append(row);
-    });
-    const note = el('p', 'speed');
-    note.append(el('b', '', options[best]), `, read in ${(took / 1000).toFixed(2)} s`);
-    $('answer').append(list, note);
-    if (shares[best] < 0.9) $('answer').append(el('p', 'unsure', 'Under 90 %: on public test sets Bonsai 4B was right only about 6 times in 10 at this level. Have a person check it.'));
-    status('Read on your GPU. Nothing you type leaves this page.');
+    const model = await start();
+    status('readingNow');
+    const first = await reading(model, facts, question, options);
+    const input = await fingerprint(facts, question, options);
+    shown = { options, shares: first.shares, rule, took: first.took, input, result: first.result, results: [first.result] };
+    drawAnswer();
+    for (let k = 1; k < READINGS; k++) {
+      shown.results.push((await reading(model, facts, question, options)).result);
+      drawAnswer();
+    }
+    const best = first.shares.indexOf(Math.max(...first.shares));
+    const list = kept();
+    list.push({ when: new Date().toISOString(), facts, question, options, rule, decision: options[best], sure: first.shares[best], own: first.shares[best] >= rule, input, result: first.result, shares: first.shares });
+    keep(list);
+    draw();
+    status('readOnGpu');
   } catch (error) {
-    progress(null);
-    ready = null;
-    const p = el('p', 'wrong', error.message === 'nogpu' ? 'This browser does not offer WebGPU. Try a current Chrome, Edge or Safari.' : error.message);
-    $('answer').replaceChildren(p);
-    status('');
+    failed(error);
   } finally {
     busy = false;
-    $('go').textContent = 'Decide';
     drawModel();
   }
 }
 
-for (const example of EXAMPLES) {
-  const b = el('button', 'quiet', example[0]);
-  b.type = 'button';
-  b.addEventListener('click', () => fill(example));
-  $('examples').append(b);
+function failed(error) {
+  progress(null);
+  ready = null;
+  shown = null;
+  failure = error.message;
+  drawAnswer();
+  status(null);
 }
-$('more').addEventListener('click', () => option().focus());
+
+async function replay(entry) {
+  if (busy || !here) return;
+  busy = true;
+  drawModel();
+  replays.set(entry.when, { reading: true });
+  draw();
+  try {
+    const model = await start();
+    const again = await reading(model, entry.facts, entry.question, entry.options);
+    const input = await fingerprint(entry.facts, entry.question, entry.options);
+    replays.set(entry.when, { held: again.result === entry.result && input === entry.input, result: again.result });
+  } catch (error) {
+    replays.delete(entry.when);
+    failed(error);
+  } finally {
+    busy = false;
+    drawModel();
+    draw();
+  }
+}
+
+function draw() {
+  const list = kept();
+  $('record').hidden = list.length === 0;
+  const rows = list.slice().reverse().map(entry => {
+    const row = el('tr');
+    const again = el('button', 'quiet', t('replay'));
+    again.type = 'button';
+    again.addEventListener('click', () => replay(entry));
+    const go = el('td');
+    go.append(again);
+    row.append(
+      el('td', 'when', new Date(entry.when).toLocaleString(document.documentElement.lang, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
+      el('td', 'asked', entry.question),
+      el('td', '', entry.decision),
+      el('td', 'num', percent(entry.sure)),
+      el('td', entry.own ? 'own' : 'ask', entry.own ? t('decided') : t('askPerson')),
+      el('td', 'print', entry.result),
+      go,
+    );
+    const seen = replays.get(entry.when);
+    const check = el('td', seen && !seen.reading ? (seen.held ? 'held' : 'broke') : '', seen ? (seen.reading ? t('readingNow') : seen.held ? t('sameResult') : t('changed', seen.result)) : '');
+    check.colSpan = 7;
+    const line = el('tr', 'check');
+    line.append(check);
+    return [row, line];
+  });
+  $('log').replaceChildren(...rows.flat());
+}
+
+$('save').addEventListener('click', () => {
+  const link = el('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(kept(), null, 2)], { type: 'application/json' }));
+  link.download = 'bonsai-decisions.json';
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+$('clear').addEventListener('click', () => { keep([]); replays.clear(); draw(); });
+$('more').addEventListener('click', () => { example = null; option().focus(); });
+$('ask').addEventListener('input', e => { if (e.target.id !== 'rule') example = null; });
 $('ask').addEventListener('submit', e => { e.preventDefault(); if (!busy && here) decide(); });
 $('theme').addEventListener('click', () => {
   const root = document.documentElement;
@@ -164,8 +292,18 @@ $('theme').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
+onLang(() => {
+  examples();
+  if (example !== null && !shown && !busy) fill(example);
+  drawModel();
+  drawAnswer();
+  draw();
+  if (said) status(said);
+});
 
-fill(EXAMPLES[0]);
+examples();
+fill(0);
+draw();
 here = await held(MODEL.name);
 drawModel();
-if (!navigator.gpu) status('This browser does not offer WebGPU. Try a current Chrome, Edge or Safari.');
+if (!navigator.gpu) { failure = 'nogpu'; drawAnswer(); }
