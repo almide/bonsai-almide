@@ -1,8 +1,8 @@
 import { bonsai, boot } from './run.js';
-import { MODELS, download, held } from './models.js';
+import { MODELS, download, held, tooBig, fell } from './models.js';
 import { t, onLang } from './lang.js';
 
-const MODEL = MODELS.find(m => m.name === '4B');
+const MODEL = MODELS.find(m => m.name === (tooBig('4B') ? '2B' : '4B'));
 const MOST = 16;
 const KEPT = 'bonsai-decisions';
 const READINGS = 3;
@@ -204,7 +204,7 @@ async function decide() {
     }
     const best = first.shares.indexOf(Math.max(...first.shares));
     const list = kept();
-    list.push({ when: new Date().toISOString(), facts, question, options, rule, decision: options[best], sure: first.shares[best], own: first.shares[best] >= rule, input, result: first.result, shares: first.shares });
+    list.push({ when: new Date().toISOString(), model: MODEL.name, facts, question, options, rule, decision: options[best], sure: first.shares[best], own: first.shares[best] >= rule, input, result: first.result, shares: first.shares });
     keep(list);
     draw();
     status('readOnGpu');
@@ -292,6 +292,14 @@ $('theme').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
+function caution() {
+  if (MODEL.name === '4B') return;
+  const p = document.querySelector('.measured');
+  p.dataset.t = 'small';
+  p.textContent = t('small');
+  p.classList.add('warn');
+}
+
 onLang(() => {
   examples();
   if (example !== null && !shown && !busy) fill(example);
@@ -301,6 +309,7 @@ onLang(() => {
   if (said) status(said);
 });
 
+caution();
 examples();
 fill(0);
 draw();
