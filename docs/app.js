@@ -212,11 +212,11 @@ $('clear').addEventListener('click', () => {
   document.body.classList.remove('talking');
   $('text').focus();
 });
-document.querySelector('[data-theme]:not(html)').addEventListener('click', () => {
+$('theme').addEventListener('click', () => {
   const root = document.documentElement;
   const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   root.dataset.theme = dark ? 'light' : 'dark';
-  try { localStorage.setItem('almide-theme', root.dataset.theme); } catch {}
+  try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
 async function greet() {
   if (busy || ready) return;
@@ -228,4 +228,3 @@ $('model').addEventListener('change', () => { if (!busy) { ready = null; loaded 
 if (navigator.gpu && matchMedia('(pointer: coarse)').matches) $('model').value = '2B';
 globalThis.caches?.delete('bonsai-1').catch(() => {});
 greet();
-fetch('/stars.json').then(r => r.ok ? r.json() : null).then(d => { if (typeof d?.stars === 'number') { const c = $('gh-star-count'); c.textContent = d.stars >= 1000 ? `${(d.stars / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(d.stars); c.hidden = false; } }).catch(() => {});
