@@ -48,7 +48,7 @@ function readResultList(memory, rp) {
 }
 
 async function main() {
-  const wasmBuf = readFileSync(resolve(repoRoot, 'docs/bonsai.wasm'));
+  const wasmBuf = readFileSync(resolve(repoRoot, 'docs/cpu/bonsai.wasm'));
   const modelBuf = readFileSync(resolve(repoRoot, 'weights/Bonsai-1.7B-Q1_0.gguf'));
 
   const wasi = makeWasi({ stdout: () => {}, stderr: (s) => process.stderr.write(s + '\n') });

@@ -15,28 +15,63 @@
 支持 Rust 和 WASM 双目标) 编译 Bonsai, 并以浏览器聊天的形式运行。既是 Almide
 语言的实用证明, 也是一个罕见的**纯 CPU / 纯 WASM** 运行 1-bit LLM 的示例。
 
-## 现状 (2026-04-22)
+## 现状 (2026-12-11)
 
-**浏览器 chat 可连贯运行**: https://almide.github.io/bonsai-almide/
+**试一试: https://almide.github.io/bonsai-almide/**
 
-- Qwen3 chat template + KV cache streaming + sampling
-  (temperature / top-k / repetition penalty)
-- 遇到 `<|im_end|>` 自动停止
-- 示例: `"What is the capital of Japan?"` →
-  `"The capitals of Japan include Tokyo, Kyoto..."`
-- WASM 产物 32 KB、模型 248 MB (首次运行后缓存到 IndexedDB)
+[Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) 4B
+或 2B（在页面上选择并下载）通过 WebGPU 在你自己的 GPU 上运行。读取 GGUF
+文件、分词器、GPU 工作的顺序和采样都用 Almide 编写（[web/src](web/src)），编译成
+一个 91 KB 的 WebAssembly 文件。GPU 内核是同一个程序里的 WGSL 文本。
+[docs/bonsai/gpu.js](docs/bonsai/gpu.js) 把调用转交给浏览器。
+
+**让它来选: https://almide.github.io/bonsai-almide/decide/** 把事实、问题和最多 16 个选项
+交给 Bonsai 4B。模型只读一遍，根据选项字母的分数给出每个选项的概率
+（[web/src/decide.almd](web/src/decide.almd)）。它不生成文字，所以同样的输入在同一台电脑上
+得到同样的数值。概率是模型自己给出的，没有经过校准。
+
+准确率：从三个公开的测试数据集中各取 300 条来测
+（AG News 主题分类、SST-2 情感、BoolQ 是非问题）：
+
+| 数据集 | 正确率 | 给出 90 % 以上的比例 | 其中的正确率 | 低于 90 % 时的正确率 |
+|---|---:|---:|---:|---:|
+| AG News（4 个选项） | 86.0 % | 84 % | 91.7 % | 56.2 % |
+| SST-2（2 个选项） | 90.7 % | 84 % | 95.2 % | 67.3 % |
+| BoolQ（2 个选项） | 82.0 % | 81 % | 88.4 % | 55.2 % |
+
+低于 90 % 时大约 10 次只对 6 次，请交给人来判断。
+Bonsai 2B 的正确率是 71–77 %，而且过于自信，所以这个页面只用 4B。
 
 ### 性能数据
 
-| 后端 | 实测 | 参考值 |
-|---|---|---|
-| native M1 (Almide + NEON + super-intrinsic + KV) | 1.38 s/tok (0.725 tok/s) | — |
-| 浏览器 WASM (scalar f64) | 1.5 s/tok (0.67 tok/s) | [webml-community/bonsai-webgpu](https://huggingface.co/spaces/webml-community/bonsai-webgpu) (WebGPU): **51 tok/s** |
-| llama.cpp Metal Q4_K_M | — | 60.9 tok/s |
+Apple M4 Pro，Chrome，简短的问题:
 
-目前**浏览器相比 WebGPU 参考实现慢 76 倍**, 这是 scalar f64 CPU 路径的自然结果。
-缩小差距的计划 (SIMD → activation int8 → WebGPU 后端, 各自独立的 arc) 见
-[docs/PERF_ROADMAP.md](docs/PERF_ROADMAP.md)。
+| | 下载 | 第一个 token | 之后 |
+|---|---|---|---|
+| 4B | 1.21 GB | 0.3 秒 | 约 61 token/秒 |
+| 2B | 0.55 GB | 0.1 秒 | 约 110 token/秒 |
+| 四月的 Bonsai 1.7B，CPU（[docs/cpu](docs/cpu)） | 0.25 GB | 21.4 秒 | 1.5 token/秒 |
+
+### 计算是否正确
+
+[check](check) 用 CPU 把同一个模型再直接计算一遍，同样用 Almide 编写。对 2B 模型输入
+"Hi" 时，得分最高的五个 token 与 GPU 相同，分数在小数点后三位一致。
+
+```bash
+cd check && almide build src/main.almd --release -o check
+./check Ternary-Bonsai-2-2B-Q2_0.gguf "Hi"
+```
+
+### 构建页面
+
+```bash
+cd web
+almide test src/
+almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
+```
+
+通过 HTTP 提供 `docs/`。在页面上选择模型并点击 Download，就会从 Hugging Face 下载。以下是四月
+CPU 版本的说明。
 
 ## 模型
 
@@ -56,7 +91,7 @@
 npm install  # tokenizer 和 decode 用的 @huggingface/transformers
 
 almide build --fast --target wasm \
-  examples/bonsai_wasm_entry.almd -o docs/bonsai.wasm
+  examples/bonsai_wasm_entry.almd -o docs/cpu/bonsai.wasm
 
 # Greedy (应与 bench_verify_kv 的 path 1 / path 4 一致)
 node bench/bench_wasm_kv_stream.mjs
@@ -79,14 +114,6 @@ python3 -m http.server -d docs 8000
 # http://localhost:8000
 ```
 或使用已部署版本 https://almide.github.io/bonsai-almide/。
-
-## 状态
-
-- **已完成**: KV cache streaming、sampling (temperature + top-k + repetition
-  penalty)、Qwen3 chat template、基于 EOS 的流式 UI
-- **下一步 (短期)**: WASM SIMD128 Q1_0 kernel、撤掉 bytes shuttling 用的 2-region
-  allocator、`list.sort` on Float 的 WASM codegen 修复 (PERF_ROADMAP 轴 A 与 D 的一部分)
-- **长期**: 通过 LLVM/MLIR 后端自动 lowering 到 WebGPU compute shader (轴 C / D / E)
 
 ## Arc 文档
 

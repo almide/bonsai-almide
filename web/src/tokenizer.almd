@@ -1,0 +1,167 @@
+type Tokenizer = { tokens: List[String], ids: Map[String, Int], ranks: Map[String, Int], shown: List[String], raw: Map[String, Int] }
+
+fn plain(b: Int) -> Bool = (b >= 33 and b <= 126) or (b >= 161 and b <= 172) or (b >= 174 and b <= 255)
+
+fn alphabet() -> List[String] = {
+  var extra = 256
+  var out: List[String] = []
+  for b in 0..<256 {
+    if plain(b) then list.push(out, string.from_codepoint(b) ?? "")
+    else {
+      list.push(out, string.from_codepoint(extra) ?? "")
+      extra = extra + 1
+    }
+  }
+  out
+}
+
+fn index(words: List[String]) -> Map[String, Int] = {
+  var out: Map[String, Int] = [:]
+  for (i, w) in words |> list.enumerate {
+    out[w] = i
+  }
+  out
+}
+
+fn build(tokens: List[String], merges: List[String]) -> Tokenizer = {
+  let shown = alphabet()
+  { tokens: tokens, ids: index(tokens), ranks: index(merges), shown: shown, raw: index(shown) }
+}
+
+fn letter(c: String) -> Bool = c != "" and string.is_alpha(c)
+
+fn digit(c: String) -> Bool = c != "" and string.is_digit(c)
+
+fn blank(c: String) -> Bool = c != "" and string.is_whitespace(c)
+
+fn newline(c: String) -> Bool = c == "\n" or c == "\r"
+
+fn mark(c: String) -> Bool = c != "" and not letter(c) and not digit(c) and not blank(c)
+
+fn run(cs: List[String], at: Int, pred: (String) -> Bool) -> Int =
+  if pred(list.get(cs, at) ?? "") then run(cs, at + 1, pred)
+  else at
+
+fn contraction(cs: List[String], at: Int) -> Int = {
+  let a = string.to_lower(list.get(cs, at + 1) ?? "")
+  let b = string.to_lower(list.get(cs, at + 2) ?? "")
+  match a + b {
+    "re" => 3,
+    "ve" => 3,
+    "ll" => 3,
+    _ => if a == "s" or a == "t" or a == "m" or a == "d" then 2 else 0,
+  }
+}
+
+fn cut(cs: List[String], at: Int) -> Int = {
+  let c = list.get(cs, at) ?? ""
+  let next = list.get(cs, at + 1) ?? ""
+  let short = if c == "'" then contraction(cs, at) else 0
+  if short > 0 then at + short
+  else if letter(c) then run(cs, at, letter)
+  else if not digit(c) and not newline(c) and letter(next) then run(cs, at + 1, letter)
+  else if digit(c) then at + 1
+  else if mark(c) then run(cs, run(cs, at, mark), newline)
+  else if c == " " and mark(next) then run(cs, run(cs, at + 1, mark), newline)
+  else {
+    let end = run(cs, at, blank)
+    let spaces = list.slice(cs, at, end)
+    let last = spaces |> list.enumerate |> list.filter(((_, s)) => newline(s)) |> list.last
+    match last {
+      some((i, _)) => at + i + 1,
+      none => if end >= list.len(cs) or end - at == 1 then int.max(end, at + 1) else end - 1,
+    }
+  }
+}
+
+fn words(text: String) -> List[String] = {
+  let cs = string.to_list(text)
+  var out: List[String] = []
+  var at = 0
+  while at < list.len(cs) {
+    let end = cut(cs, at)
+    list.push(out, list.slice(cs, at, end) |> list.join(""))
+    at = end
+  }
+  out
+}
+
+fn join(pieces: List[String], a: String, b: String) -> List[String] = {
+  var out: List[String] = []
+  var i = 0
+  while i < list.len(pieces) {
+    if pieces[i] == a and (list.get(pieces, i + 1) ?? "") == b then {
+      list.push(out, a + b)
+      i = i + 2
+    } else {
+      list.push(out, pieces[i])
+      i = i + 1
+    }
+  }
+  out
+}
+
+fn merge(t: Tokenizer, pieces: List[String]) -> List[String] = {
+  var best = 1000000000
+  var at = -1
+  for i in 0..<(list.len(pieces) - 1) {
+    let rank = t.ranks[pieces[i] + " " + pieces[i + 1]] ?? 1000000000
+    if rank < best then {
+      best = rank
+      at = i
+    } else ()
+  }
+  if at < 0 then pieces
+  else merge(t, join(pieces, pieces[at], pieces[at + 1]))
+}
+
+fn encode(t: Tokenizer, text: String) -> List[Int] = words(text) |> list.flat_map((w) => {
+  let pieces = bytes.to_list(bytes.from_string(w)) |> list.map((b) => t.shown[b])
+  merge(t, pieces) |> list.filter_map((p) => t.ids[p])
+})
+
+fn id(t: Tokenizer, token: String) -> Int = t.ids[token] ?? -1
+
+fn spell(t: Tokenizer, id: Int) -> Bytes = bytes.from_list(string.to_list(list.get(t.tokens, id) ?? "") |> list.filter_map((c) => t.raw[c]))
+
+fn turn(t: Tokenizer, who: String, text: String) -> List[Int] = [id(
+  t,
+  "<|im_start|>",
+)] + encode(t, "${who}\n${text}") + [id(t, "<|im_end|>")] + encode(
+  t,
+  "\n",
+)
+
+fn answer(t: Tokenizer) -> List[Int] = [id(t, "<|im_start|>")] + encode(
+  t,
+  "assistant\n",
+) + [id(t, "<think>")] + encode(t, "\n\n") + [id(t, "</think>")] + encode(
+  t,
+  "\n\n",
+)
+
+test "every digit stands alone" {
+  assert_eq(words("year 26!"), ["year", " ", "2", "6", "!"])
+}
+
+test "a space belongs to the word after it" {
+  assert_eq(words("Hello, big  world"), ["Hello", ",", " big", " ", " world"])
+}
+
+test "a line break ends a mark" {
+  assert_eq(words("a.\n\nb"), ["a", ".\n\n", "b"])
+}
+
+test "a contraction stands alone" {
+  assert_eq(words("it's you'll"), ["it", "'s", " you", "'ll"])
+}
+
+test "Japanese stays in one run" {
+  assert_eq(words("日本の首都は？"), ["日本の首都は", "？"])
+}
+
+test "merging follows the rank" {
+  let t = build(["a", "b", "ab", "abab"], ["a b", "ab ab"])
+  assert_eq(encode(t, "abab"), [3])
+  assert_eq(bytes.to_string_lossy(spell(t, 3)), "abab")
+}

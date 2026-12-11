@@ -1,0 +1,8 @@
+[package]
+name = "bonsai_web"
+version = "0.2.0"
+description = "Ternary Bonsai 2 on WebGPU: the model file, the tokenizer, the GPU program and the sampling, all in Almide"
+
+[permissions]
+allow = []
+native = ["."]

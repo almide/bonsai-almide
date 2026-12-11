@@ -1,0 +1,66 @@
+import json
+import self.tokenizer
+
+let LETTERS = [
+  "A",
+  "B",
+  "C",
+  "D",
+  "E",
+  "F",
+  "G",
+  "H",
+  "I",
+  "J",
+  "K",
+  "L",
+  "M",
+  "N",
+  "O",
+  "P"
+]
+
+let RULE = "Choose exactly one of the listed options. Reply with its uppercase letter and nothing else."
+
+fn question(evidence: String, criterion: String, options: List[String]) -> String = json.stringify(value.object([
+  ("evidence", value.string(evidence)),
+  ("criterion", value.string(criterion)),
+  ("options", value.object(list.zip(LETTERS, options) |> list.map(((k, o)) => (k, value.string(o)))))
+]))
+
+fn letters(t: tokenizer.Tokenizer, count: Int) -> List[Int] = LETTERS |> list.take(count) |> list.map((k) => tokenizer.id(t, k))
+
+fn shares(scores: Bytes, ids: List[Int]) -> List[Float] = {
+  let raw = ids |> list.map((i) => bytes.get_f32_le(scores, i * 4) ?? -1.0e30)
+  let top = list.fold(raw, -1.0e30, (a, x) => float.max(a, x))
+  let weights = raw |> list.map((x) => math.exp(x - top))
+  let total = list.fold(weights, 0.0, (a, x) => a + x)
+  weights |> list.map((w) => w / total)
+}
+
+test "options are lettered in order" {
+  assert_eq(
+    question("e", "c", ["yes", "no"]),
+    """{"evidence":"e","criterion":"c","options":{"A":"yes","B":"no"}}""",
+  )
+}
+
+test "shares add up to one and follow the scores" {
+  let scores = bytes.from_list([
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    128,
+    63,
+    0,
+    0,
+    0,
+    64
+  ])
+  let s = shares(scores, [1, 2])
+  assert(float.abs(s[0] + s[1] - 1.0) < 0.000001)
+  assert(s[1] > s[0])
+}

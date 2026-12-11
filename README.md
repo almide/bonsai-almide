@@ -17,29 +17,67 @@ nanopass AOT-compiled language with Rust and WASM codegen targets — and runs i
 as a browser chat. It's a real-use proof point for the Almide language and a
 rare example of a 1-bit LLM running on pure CPU / pure WASM.
 
-## Where it's at (2026-04-22)
+## Where it's at (2026-12-11)
 
-**Coherent browser chat is live**: https://almide.github.io/bonsai-almide/
+**Talk to it: https://almide.github.io/bonsai-almide/**
 
-- Qwen3 chat template + KV cache streaming + sampling (temperature / top-k /
-  repetition penalty)
-- Stops on `<|im_end|>`
-- Example: `"What is the capital of Japan?"` →
-  `"The capitals of Japan include Tokyo, Kyoto..."`
-- WASM artifact is 32 KB; model is 248 MB (cached in IndexedDB on first run)
+The page runs [Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf)
+(4B or 2B, chosen and downloaded on the page) on your own GPU through WebGPU. Reading
+the GGUF file, the tokenizer, the order of the GPU work and the sampling are
+Almide ([web/src](web/src)), compiled to one 91 KB WebAssembly file. The GPU
+kernels are WGSL text inside the same program.
+[docs/bonsai/gpu.js](docs/bonsai/gpu.js) passes its calls to the browser.
+
+**Let it decide: https://almide.github.io/bonsai-almide/decide/** gives Bonsai 4B
+some facts, a question and up to 16 options. It reads them once and returns a
+probability for each option, from the scores of the option letters
+([web/src/decide.almd](web/src/decide.almd)); no text is generated, so the same
+input gives the same numbers on the same computer. The probabilities are the
+model's own, not calibrated.
+
+How often it is right, measured on 300 items each from three public test sets
+(AG News topics, SST-2 sentiment, BoolQ yes/no questions):
+
+| Set | Right | Items it gave 90 % or more | Right among those | Right below 90 % |
+|---|---:|---:|---:|---:|
+| AG News (4 options) | 86.0 % | 84 % | 91.7 % | 56.2 % |
+| SST-2 (2 options) | 90.7 % | 84 % | 95.2 % | 67.3 % |
+| BoolQ (2 options) | 82.0 % | 81 % | 88.4 % | 55.2 % |
+
+Below 90 % it is right only about 6 times in 10, so hand those to a person.
+Bonsai 2B was 71–77 % right and too sure of itself, so the page uses only 4B.
 
 ### Numbers
 
-| Backend | Measured | Reference |
-|---|---|---|
-| native M1 (Almide + NEON + super-intrinsic + KV) | 1.38 s/tok (0.725 tok/s) | — |
-| browser WASM (scalar f64) | 1.5 s/tok (0.67 tok/s) | [webml-community/bonsai-webgpu](https://huggingface.co/spaces/webml-community/bonsai-webgpu) (WebGPU): **51 tok/s** |
-| llama.cpp Metal Q4_K_M | — | 60.9 tok/s |
+Apple M4 Pro, Chrome, short questions:
 
-We are **76x slower than the WebGPU reference in the browser** at the time of
-writing. That's the natural place to be for a scalar-f64 CPU path. The plan to
-close the gap (SIMD → activation int8 → WebGPU backend, each a separate arc)
-lives in [docs/PERF_ROADMAP.md](docs/PERF_ROADMAP.md).
+| | Download | First token | After that |
+|---|---|---|---|
+| 4B | 1.21 GB | 0.3 s | about 61 tokens/s |
+| 2B | 0.55 GB | 0.1 s | about 110 tokens/s |
+| April, Bonsai 1.7B on the CPU ([docs/cpu](docs/cpu)) | 0.25 GB | 21.4 s | 1.5 tokens/s |
+
+### Is the arithmetic right?
+
+[check](check) computes the same model a second time, plainly, on the CPU, also
+in Almide. For the message "Hi" its best five next tokens for the 2B model are
+the GPU's, with scores that agree to three decimal places.
+
+```bash
+cd check && almide build src/main.almd --release -o check
+./check Ternary-Bonsai-2-2B-Q2_0.gguf "Hi"
+```
+
+### Building the page
+
+```bash
+cd web
+almide test src/
+almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
+```
+
+Serve `docs/` over HTTP. Choose a model on the page and press
+Download; it comes from Hugging Face. The sections below describe the CPU version from April.
 
 ## Model
 
@@ -60,7 +98,7 @@ lives in [docs/PERF_ROADMAP.md](docs/PERF_ROADMAP.md).
 npm install  # pulls @huggingface/transformers for the tokenizer + decode
 
 almide build --fast --target wasm \
-  examples/bonsai_wasm_entry.almd -o docs/bonsai.wasm
+  examples/bonsai_wasm_entry.almd -o docs/cpu/bonsai.wasm
 
 # Greedy (matches path 1 / path 4 in bench_verify_kv)
 node bench/bench_wasm_kv_stream.mjs
@@ -83,16 +121,6 @@ python3 -m http.server -d docs 8000
 # http://localhost:8000
 ```
 Or just use the deployed copy at https://almide.github.io/bonsai-almide/.
-
-## Status
-
-- **Landed**: KV cache streaming, sampling (temperature + top-k + repetition
-  penalty), Qwen3 chat template, EOS-aware streaming UI.
-- **Next (short term)**: WASM SIMD128 Q1_0 kernel, 2-region allocator to drop
-  the bytes-shuttling round-trip, `list.sort` on Float WASM codegen fix.
-  (PERF_ROADMAP axes A and part of D.)
-- **Long term**: LLVM/MLIR backend → WebGPU compute shader auto-lowering.
-  (Axes C, D, E.)
 
 ## Arc documents
 

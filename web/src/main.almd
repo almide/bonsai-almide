@@ -1,0 +1,104 @@
+import self.gguf
+import self.tokenizer
+import self.engine
+import self.sample
+import self.decide
+
+type Chat = { words: tokenizer.Tokenizer, engine: engine.Engine }
+
+var read: gguf.File? = none
+
+var chat: Chat? = none
+
+var past: List[Int] = []
+
+var said: List[Int] = []
+
+local effect fn current() -> Chat = match chat {
+  some(c) => ok(c),
+  none => err("no model is open"),
+}
+
+effect fn words(head: Bytes) -> List[Int] = {
+  let file = gguf.parse(head)!
+  read = some(file)
+  engine.lexicon(file)!
+}
+
+effect fn open() -> Int = match read {
+  none => err("no model was read"),
+  some(file) => {
+    let words = tokenizer.build(file.tokens, file.merges)
+    let e = engine.open(file)!
+    chat = some({ words: words, engine: e })
+    ok(e.shape.layers)
+  },
+}
+
+effect fn span(n: Int) -> List[Int] = engine.span(current()!.engine, n)
+
+effect fn load(n: Int) -> Unit = {
+  let c = current()!
+  let ops = if n < c.engine.shape.layers then engine.layer(c.engine, n)!
+  else engine.finish(c.engine)!
+  chat = some({ ...c, engine: { ...c.engine, ops: c.engine.ops + ops } })
+}
+
+effect fn logits() -> Int = current()!.engine.logits
+
+effect fn logits_size() -> Int = current()!.engine.shape.words * 4
+
+local effect fn feed(c: Chat, ids: List[Int]) -> Unit = for id in ids {
+  engine.forward(c.engine, id, list.len(past))
+  list.push(past, id)
+}
+
+fn forget() -> Unit = {
+  past = []
+  said = []
+}
+
+effect fn ask(system: String, text: String, longest: Int) -> Int = {
+  let c = current()!
+  let t = c.words
+  let question = tokenizer.turn(t, "user", text) + tokenizer.answer(t)
+  let opening = if system == "" then []
+  else tokenizer.turn(t, "system", system)
+  if list.len(past) + list.len(question) + longest > engine.room then forget() else ()
+  let ids = if list.is_empty(past) then opening + question
+  else [tokenizer.id(t, "<|im_end|>")] + tokenizer.encode(t, "\n") + question
+  said = []
+  feed(c, ids)!
+  list.len(ids)
+}
+
+effect fn next(scores: Bytes, heat: Float, keep: Int, share: Float, held_back: Float, roll: Float) -> Bytes = {
+  let c = current()!
+  let id = sample.pick(scores, said |> list.take_end(64), heat, keep, share, held_back, roll)
+  if id == tokenizer.id(c.words, "<|im_end|>") or id == tokenizer.id(c.words, "<|endoftext|>") then bytes.new()
+  else {
+    list.push(said, id)
+    feed(c, [id])!
+    tokenizer.spell(c.words, id)
+  }
+}
+
+effect fn choose(evidence: String, criterion: String, options: List[String]) -> List[Int] = {
+  let c = current()!
+  if list.len(options) < 2 or list.len(options) > list.len(decide.LETTERS) then err("give between 2 and 16 options")
+  else ok(())!
+  forget()
+  let t = c.words
+  let ids = tokenizer.turn(t, "system", decide.RULE) + tokenizer.turn(
+    t,
+    "user",
+    decide.question(evidence, criterion, options),
+  ) + tokenizer.answer(t)
+  if list.len(ids) + 1 > engine.room then err("the text is too long to read at once")
+  else ok(())!
+  feed(c, ids)!
+  forget()
+  decide.letters(t, list.len(options))
+}
+
+fn weigh(scores: Bytes, letters: List[Int]) -> List[Float] = decide.shares(scores, letters)
