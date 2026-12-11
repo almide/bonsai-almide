@@ -36,8 +36,11 @@ export interface Hooks {
 }
 
 export function init(source?: WasmSource, hooks?: Hooks): Promise<void>;
-export function words(head: Uint8Array): Array<number>;
+export function words(head: Uint8Array): void;
 export function open(): number;
+export function word_parts(): number;
+export function word_span(part: number): Array<number>;
+export function load_words(part: number): void;
 export function span(n: number): Array<number>;
 export function load(n: number): void;
 export function logits(): number;

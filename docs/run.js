@@ -1,5 +1,5 @@
 import { openGpu } from './bonsai/gpu.js';
-import * as bonsai from './bonsai/bonsai.js?v=edb4348bd3';
+import * as bonsai from './bonsai/bonsai.js?v=fe002af020';
 import { reader, starting, started, step, limits } from './models.js';
 import { t } from './lang.js';
 
@@ -29,14 +29,21 @@ async function open(name, progress, lost) {
   gpu.device.lost.then(info => { if (info.reason !== 'destroyed') lost(); });
   const read = await reader(name);
   progress(t('moving'), 0);
-  const module = await (await fetch(new URL('./bonsai/bonsai.wasm?v=edb4348bd3', import.meta.url))).arrayBuffer();
+  const module = await (await fetch(new URL('./bonsai/bonsai.wasm?v=fe002af020', import.meta.url))).arrayBuffer();
   await bonsai.init(module, { js: gpu.js });
-  step('words');
-  const head = await read(0, HEAD);
-  const [from, size] = bonsai.words(head);
-  gpu.use({ at: 0, bytes: head }, { at: from, bytes: await read(from, size) });
   step('shaders');
+  const head = await read(0, HEAD);
+  bonsai.words(head);
+  gpu.use({ at: 0, bytes: head });
   const layers = bonsai.open();
+  const parts = bonsai.word_parts();
+  for (let n = 0; n < parts; n++) {
+    step('words');
+    const [at, size] = bonsai.word_span(n);
+    gpu.use({ at: 0, bytes: head }, { at, bytes: await read(at, size) });
+    bonsai.load_words(n);
+    await gpu.device.queue.onSubmittedWorkDone();
+  }
   for (let n = 0; n <= layers; n++) {
     step('layer', n, layers);
     const [at, length] = bonsai.span(n);

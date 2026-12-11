@@ -42,7 +42,7 @@ let room = 3072
 
 let pair = 36
 
-let most = 1048576
+let most = 262144
 
 fn groups(n: Int) -> Int = (n + 63) / 64
 
@@ -59,32 +59,50 @@ fn tensor(file: gguf.File, name: String) -> Result[gguf.Tensor, String] = match 
   none => err("the model has no tensor named ${name}"),
 }
 
-fn weights(file: gguf.File, sh: Shaders, name: String) -> Result[Weights, String] = {
-  let t = tensor(file, name)!
+fn room_for_weights(t: gguf.Tensor) -> Weights = {
   let pairs = t.cols / 128 * t.rows
-  let out = {
+  {
     bits: gpu_buffer(pairs * 32),
     scales: gpu_buffer(pairs * 8),
     cols: t.cols,
     rows: t.rows,
   }
-  for part in 0..<((pairs + most - 1) / most) {
-    let first = part * most
-    let count = int.min(most, pairs - first)
-    let raw = gpu_buffer(count * pair)
-    gpu_load(raw, 0, count * pair, t.at + first * pair)
-    run(op(
-      sh.unpack,
-      [
-        raw,
-        out.bits,
-        out.scales,
-        gpu_numbers(count, first * 2, 0)
-      ],
-      groups(count),
-    ))
-    gpu_submit()
-    gpu_free(raw)
+}
+
+fn parts(t: gguf.Tensor) -> Int = (t.cols / 128 * t.rows + most - 1) / most
+
+fn part_span(t: gguf.Tensor, part: Int) -> List[Int] = {
+  let first = part * most
+  [
+    t.at + first * pair,
+    int.min(most, t.cols / 128 * t.rows - first) * pair
+  ]
+}
+
+fn fill(t: gguf.Tensor, out: Weights, sh: Shaders, part: Int) -> Unit = {
+  let first = part * most
+  let count = int.min(most, t.cols / 128 * t.rows - first)
+  let raw = gpu_buffer(count * pair)
+  gpu_load(raw, 0, count * pair, t.at + first * pair)
+  run(op(
+    sh.unpack,
+    [
+      raw,
+      out.bits,
+      out.scales,
+      gpu_numbers(count, first * 2, 0)
+    ],
+    groups(count),
+  ))
+  gpu_submit()
+  gpu_free(raw)
+}
+
+fn weights(file: gguf.File, sh: Shaders, name: String) -> Result[Weights, String] = {
+  let t = tensor(file, name)!
+  let out = room_for_weights(t)
+  for part in 0..<parts(t) {
+    fill(t, out, sh, part)
   }
   ok(out)
 }
@@ -160,7 +178,7 @@ fn open(file: gguf.File) -> Result[Engine, String] = {
   let sh = compile()
   let step = gpu_numbers(0, 0, 0)
   let turns = signs(file)!
-  let words = weights(file, sh, "token_embd.weight")!
+  let words = room_for_weights(tensor(file, "token_embd.weight")!)
   let room_for = (n) => gpu_buffer(n * 4)
   let full = s.heads * s.dim
   let wide = [
@@ -457,10 +475,14 @@ fn span(e: Engine, n: Int) -> List[Int] = {
   [start, end - start]
 }
 
-fn lexicon(file: gguf.File) -> Result[List[Int], String] = {
-  let t = tensor(file, "token_embd.weight")!
-  ok([
-    t.at,
-    t.cols / 64 * t.rows * 18
-  ])
+fn word_parts(e: Engine) -> Result[Int, String] = ok(parts(tensor(e.file, "token_embd.weight")!))
+
+fn word_span(e: Engine, part: Int) -> Result[List[Int], String] = ok(part_span(
+  tensor(e.file, "token_embd.weight")!,
+  part,
+))
+
+fn load_words(e: Engine, part: Int) -> Result[Unit, String] = {
+  fill(tensor(e.file, "token_embd.weight")!, e.words, e.sh, part)
+  ok(())
 }

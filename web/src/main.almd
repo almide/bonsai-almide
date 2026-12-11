@@ -19,10 +19,9 @@ local effect fn current() -> Chat = match chat {
   none => err("no model is open"),
 }
 
-effect fn words(head: Bytes) -> List[Int] = {
+effect fn words(head: Bytes) -> Unit = {
   let file = gguf.parse(head)!
   read = some(file)
-  engine.lexicon(file)!
 }
 
 effect fn open() -> Int = match read {
@@ -34,6 +33,12 @@ effect fn open() -> Int = match read {
     ok(e.shape.layers)
   },
 }
+
+effect fn word_parts() -> Int = engine.word_parts(current()!.engine)!
+
+effect fn word_span(part: Int) -> List[Int] = engine.word_span(current()!.engine, part)!
+
+effect fn load_words(part: Int) -> Unit = engine.load_words(current()!.engine, part)!
 
 effect fn span(n: Int) -> List[Int] = engine.span(current()!.engine, n)
 
