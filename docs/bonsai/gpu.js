@@ -1,7 +1,9 @@
 export async function openGpu() {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return null;
-  const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits;
+  const most = 512 << 20;
+  const maxBufferSize = Math.min(adapter.limits.maxBufferSize, most);
+  const maxStorageBufferBindingSize = Math.min(adapter.limits.maxStorageBufferBindingSize, maxBufferSize);
   const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize } });
   const things = [];
   const put = thing => things.push(thing) - 1;
@@ -12,6 +14,7 @@ export async function openGpu() {
   let reader = null;
   return {
     device,
+    adapter: { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize },
     use(...parts) { held = parts; },
     js: {
       gpu_shader: code => put(device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } })),

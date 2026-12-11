@@ -4,12 +4,13 @@ import { reader, starting, started, step, limits } from './models.js';
 import { t } from './lang.js';
 
 const HEAD = 16 << 20;
+const MODULE = new URL('./bonsai/bonsai.wasm?v=fe002af020', import.meta.url);
 let gpu = null;
 
 export { bonsai };
 
 export async function boot(name, progress, lost) {
-  starting(name);
+  starting(name, MODULE.searchParams.get('v'));
   try {
     return await open(name, progress, lost);
   } catch (error) {
@@ -24,12 +25,12 @@ async function open(name, progress, lost) {
   gpu = await openGpu();
   if (!gpu) throw new Error('nogpu');
   const mb = x => Math.round(x / 2 ** 20);
-  limits(`${mb(gpu.device.limits.maxBufferSize)} / ${mb(gpu.device.limits.maxStorageBufferBindingSize)} MB`);
+  limits(`${mb(gpu.adapter.maxBufferSize)} / ${mb(gpu.adapter.maxStorageBufferBindingSize)} → ${mb(gpu.device.limits.maxBufferSize)} / ${mb(gpu.device.limits.maxStorageBufferBindingSize)} MB`);
   step('module');
   gpu.device.lost.then(info => { if (info.reason !== 'destroyed') lost(); });
   const read = await reader(name);
   progress(t('moving'), 0);
-  const module = await (await fetch(new URL('./bonsai/bonsai.wasm?v=fe002af020', import.meta.url))).arrayBuffer();
+  const module = await (await fetch(MODULE)).arrayBuffer();
   await bonsai.init(module, { js: gpu.js });
   step('shaders');
   const head = await read(0, HEAD);

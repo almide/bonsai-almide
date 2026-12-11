@@ -14,8 +14,10 @@ const local = {
 };
 const list = () => { try { const kept = JSON.parse(local.get(TOO_BIG)); return Array.isArray(kept) ? kept : []; } catch { return []; } };
 export const tooBig = name => list().includes(name);
-export const starting = name => { local.set(BOOTING, name); local.set(STEP, ''); };
-export const step = (...where) => local.set(STEP, JSON.stringify(where));
+let began = 0;
+let version = '';
+export const starting = (name, v) => { began = performance.now(); version = v; local.set(BOOTING, name); local.set(STEP, JSON.stringify({ version, where: [], after: 0 })); };
+export const step = (...where) => local.set(STEP, JSON.stringify({ version, where, after: Math.round((performance.now() - began) / 100) / 10 }));
 export const limits = text => local.set(LIMITS, text);
 export function started(name) {
   local.set(BOOTING, '');
@@ -30,7 +32,9 @@ export const fell = (() => {
 })();
 export const fellAt = (() => {
   if (!fell) return null;
-  try { return { where: JSON.parse(local.get(STEP)), limits: local.get(LIMITS) }; } catch { return { where: null, limits: local.get(LIMITS) }; }
+  let kept = null;
+  try { kept = JSON.parse(local.get(STEP)); } catch {}
+  return { where: kept?.where ?? null, after: kept?.after ?? null, version: kept?.version ?? null, limits: local.get(LIMITS) };
 })();
 const PIECE = 64 << 20;
 const inMemory = new Map();
