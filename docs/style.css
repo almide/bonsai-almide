@@ -188,6 +188,9 @@ summary::-webkit-details-marker { display: none; }
 .traits b { font-size: 17px; font-weight: 600; }
 .traits span { color: var(--flood-muted); font-size: 15px; line-height: 1.5; }
 .decide .intro .measured { font-size: 15px; }
+.warn { color: var(--code-bad); }
+.models label span span.warn { color: var(--code-bad); }
+#fell { max-width: 38em; margin-top: 18px; font-size: 16px; }
 .act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
 #ask .rule { display: block; font-size: 15px; font-weight: 400; color: var(--flood-muted); }
 .rule select { min-height: 40px; margin: 0 4px; padding: 4px 10px; border: 1px solid var(--flood-line); border-radius: 6px; background: var(--flood-2); color: var(--flood-ink); font: 600 16px var(--sans); }

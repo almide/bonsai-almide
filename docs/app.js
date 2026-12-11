@@ -1,6 +1,6 @@
 import { bonsai, boot } from './run.js';
 import { markdown } from './markdown.js';
-import { MODELS, download, held, remove } from './models.js';
+import { MODELS, download, held, remove, tooBig, fell } from './models.js';
 import { t, onLang } from './lang.js';
 
 const $ = id => document.getElementById(id);
@@ -158,6 +158,7 @@ async function draw() {
     radio.addEventListener('change', () => { if (!busy) { choose(m.name); draw(); } });
     const words = el('span');
     words.append(el('b', '', m.title), el('span', '', t(`about${m.name}`)));
+    if (tooBig(m.name)) words.append(el('span', 'warn', t('tooBigNote')));
     pick.append(radio, words);
     row.append(pick);
     const side = el('div', 'side');
@@ -198,10 +199,20 @@ async function open() {
     return;
   }
   const names = [remembered(), ...MODELS.map(m => m.name)].filter(n => MODELS.some(m => m.name === n));
+  const fits = [...names.filter(n => !tooBig(n)), ...names.filter(tooBig)];
   let first = null;
-  for (const n of names) if (!first && await held(n)) first = n;
+  for (const n of fits) if (!first && await held(n)) first = n;
   choose(first);
   await draw();
+  if (fell) notice();
+}
+
+function notice() {
+  const title = MODELS.find(m => m.name === fell).title;
+  const other = chosen && chosen !== fell ? MODELS.find(m => m.name === chosen).title : MODELS.find(m => !tooBig(m.name))?.title;
+  let p = $('fell');
+  if (!p) { p = el('p', 'warn'); p.id = 'fell'; $('models').before(p); }
+  p.textContent = t('fell', title, other);
 }
 
 function starters() {
@@ -216,6 +227,7 @@ function starters() {
 
 onLang(() => {
   starters();
+  if (fell && $('fell')) notice();
   if (navigator.gpu) { choose(chosen); draw(); }
   else { $('text').placeholder = t('needGpu'); }
   if (!busy) $('send').textContent = t('send');

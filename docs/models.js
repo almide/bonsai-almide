@@ -4,6 +4,26 @@ export const MODELS = [
   { name: '2B', title: 'Bonsai 2B', size: 546689504 },
 ];
 const CACHE = 'bonsai-2';
+const BOOTING = 'bonsai-booting';
+const TOO_BIG = 'bonsai-too-big';
+const local = {
+  get: key => { try { return localStorage.getItem(key); } catch { return null; } },
+  set: (key, value) => { try { localStorage.setItem(key, value); } catch {} },
+};
+const list = () => { try { const kept = JSON.parse(local.get(TOO_BIG)); return Array.isArray(kept) ? kept : []; } catch { return []; } };
+export const tooBig = name => list().includes(name);
+export const starting = name => local.set(BOOTING, name);
+export function started(name) {
+  local.set(BOOTING, '');
+  if (tooBig(name)) local.set(TOO_BIG, JSON.stringify(list().filter(n => n !== name)));
+}
+export const fell = (() => {
+  const name = local.get(BOOTING);
+  local.set(BOOTING, '');
+  if (!MODELS.some(m => m.name === name)) return null;
+  local.set(TOO_BIG, JSON.stringify([...new Set([...list(), name])]));
+  return name;
+})();
 const PIECE = 64 << 20;
 const inMemory = new Map();
 

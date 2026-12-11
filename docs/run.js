@@ -1,6 +1,6 @@
 import { openGpu } from './bonsai/gpu.js';
 import * as bonsai from './bonsai/bonsai.js?v=edb4348bd3';
-import { reader } from './models.js';
+import { reader, starting, started } from './models.js';
 import { t } from './lang.js';
 
 const HEAD = 16 << 20;
@@ -9,6 +9,16 @@ let gpu = null;
 export { bonsai };
 
 export async function boot(name, progress, lost) {
+  starting(name);
+  try {
+    return await open(name, progress, lost);
+  } catch (error) {
+    started(null);
+    throw error;
+  }
+}
+
+async function open(name, progress, lost) {
   gpu?.device.destroy();
   gpu = await openGpu();
   if (!gpu) throw new Error('nogpu');
@@ -32,5 +42,13 @@ export async function boot(name, progress, lost) {
   progress(null);
   const scores = bonsai.logits();
   const bytes = bonsai.logits_size();
-  return { name, read: () => gpu.read(scores, bytes) };
+  let first = true;
+  return {
+    name,
+    async read() {
+      const out = await gpu.read(scores, bytes);
+      if (first) { first = false; started(name); }
+      return out;
+    },
+  };
 }
