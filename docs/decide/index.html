@@ -25,30 +25,30 @@
 <main>
   <section class="talk decide" aria-label="Decide">
     <div class="intro">
-      <h2>Let Bonsai decide</h2>
-      <p>A chat model writes a new answer each time you ask. This one does not write. Bonsai 4B reads the facts, the question and the options once on your GPU, and gives a probability for each option.</p>
+      <h2 data-t="decideTitle">Let Bonsai decide</h2>
+      <p data-t="decideText">A chat model writes a new answer each time you ask. This one does not write. Bonsai 4B reads the facts, the question and the options once on your GPU, and gives a probability for each option.</p>
       <ul class="traits">
-        <li><b>The same answer every time</b><span>The same input gives the same numbers, to the last bit. Each decision is read three times to show it.</span></li>
-        <li><b>One reading, nothing written</b><span>No sampling and no made-up text: the answer is always one of your options.</span></li>
-        <li><b>A number you can set a rule on</b><span>It acts on its own above your threshold and hands the rest to a person.</span></li>
-        <li><b>A record you can replay</b><span>Every decision keeps a fingerprint of its input and its result. Replay it later and check that nothing changed.</span></li>
+        <li><b data-t="trait1">The same answer every time</b><span data-t="trait1Text">The same input gives the same numbers, to the last bit. Each decision is read three times to show it.</span></li>
+        <li><b data-t="trait2">One reading, nothing written</b><span data-t="trait2Text">No sampling and no made-up text: the answer is always one of your options.</span></li>
+        <li><b data-t="trait3">A number you can set a rule on</b><span data-t="trait3Text">It acts on its own above your threshold and hands the rest to a person.</span></li>
+        <li><b data-t="trait4">A record you can replay</b><span data-t="trait4Text">Every decision keeps a fingerprint of its input and its result. Replay it later and check that nothing changed.</span></li>
       </ul>
-      <p class="measured">Measured on 900 items from three public test sets: right 86 % of the time, 92 % when it gave 90 % or more, and about 6 in 10 below that.</p>
+      <p class="measured" data-t="measured">Measured on 900 items from three public test sets: right 86 % of the time, 92 % when it gave 90 % or more, and about 6 in 10 below that.</p>
     </div>
     <ul class="models" id="models" aria-label="Model"></ul>
     <div class="load" id="load" hidden><span id="load-text"></span><progress id="load-bar" max="1" value="0"></progress></div>
-    <p class="examples" id="examples">Try: </p>
+    <p class="examples" id="examples"></p>
     <form id="ask">
-      <label>Facts<textarea id="facts" rows="4" required placeholder="What happened, in a sentence or a page"></textarea></label>
-      <label>Question<input id="question" required placeholder="What do you want decided?"></label>
+      <label><span data-t="facts">Facts</span><textarea id="facts" rows="4" required data-t-hint="factsHint"></textarea></label>
+      <label><span data-t="question">Question</span><input id="question" required data-t-hint="questionHint"></label>
       <fieldset>
-        <legend>Options</legend>
+        <legend data-t="options">Options</legend>
         <ol id="options"></ol>
-        <button type="button" class="quiet" id="more">Add an option</button>
+        <button type="button" class="quiet" id="more" data-t="more">Add an option</button>
       </fieldset>
       <div class="act">
-        <button type="submit" id="go" disabled>Decide</button>
-        <label class="rule">Decide on its own at
+        <button type="submit" id="go" disabled data-t="decide">Decide</button>
+        <label class="rule"><span data-t="ruleBefore">Decide on its own at</span>
           <select id="rule">
             <option value="0.7">70 %</option>
             <option value="0.8">80 %</option>
@@ -56,27 +56,27 @@
             <option value="0.95">95 %</option>
             <option value="0.99">99 %</option>
           </select>
-          or more; below that, ask a person.</label>
+          <span data-t="ruleAfter">or more; below that, ask a person.</span></label>
       </div>
     </form>
     <div class="answer" id="answer" aria-live="polite"></div>
     <section class="record" id="record" aria-labelledby="record-title" hidden>
-      <h3 id="record-title">Record</h3>
-      <p>Kept in this browser. Replay a decision to read it again and compare its fingerprint.</p>
+      <h3 id="record-title" data-t="record">Record</h3>
+      <p data-t="recordText">Kept in this browser. Replay a decision to read it again and compare its fingerprint.</p>
       <div class="scroll"><table>
-        <thead><tr><th>When</th><th>Question</th><th>Decision</th><th>Sure</th><th>Outcome</th><th>Fingerprint</th><th></th></tr></thead>
+        <thead><tr><th data-t="when">When</th><th data-t="question">Question</th><th data-t="decision">Decision</th><th data-t="sureCol">Sure</th><th data-t="outcome">Outcome</th><th data-t="print">Fingerprint</th><th></th></tr></thead>
         <tbody id="log"></tbody>
       </table></div>
       <div class="tools">
-        <button type="button" class="quiet" id="save">Download the record</button>
-        <button type="button" class="quiet" id="clear">Clear the record</button>
+        <button type="button" class="quiet" id="save" data-t="save">Download the record</button>
+        <button type="button" class="quiet" id="clear" data-t="clear">Clear the record</button>
       </div>
     </section>
     <div class="under">
       <p id="status"></p>
-      <a class="quiet" href="../">Chat</a>
-      <a class="quiet" href="https://github.com/almide/bonsai-almide">How it works</a>
-      <button type="button" class="quiet" id="theme">Switch between light and dark</button>
+      <a class="quiet" href="../" data-t="chatLink">Chat</a>
+      <a class="quiet" href="https://github.com/almide/bonsai-almide" data-t="how">How it works</a>
+      <button type="button" class="quiet" id="theme" data-t="theme">Switch between light and dark</button>
     </div>
   </section>
 </main>

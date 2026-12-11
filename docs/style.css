@@ -55,6 +55,11 @@ a { color: var(--accent); }
 header :focus-visible, .talk :focus-visible { outline-color: var(--flood-ink); }
 header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; height: 64px; flex: none; padding: 0 24px; background: var(--flood); color: var(--flood-ink); }
 header h1 { font-size: 20px; font-weight: 600; letter-spacing: -.03em; }
+.langs { display: flex; gap: 2px; margin-left: auto; }
+.langs button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--flood-muted); font: 500 15px var(--sans); cursor: pointer; }
+.langs button:hover { color: var(--flood-ink); }
+.langs button[aria-pressed="true"] { background: var(--flood-2); color: var(--flood-ink); font-weight: 600; }
+@media (max-width: 360px) { .langs button { padding: 0 7px; font-size: 14px; } }
 @media (max-width: 799px) { header { padding: 0 18px; } }
 @media (max-width: 360px) { header { padding: 0 12px; } }
 
