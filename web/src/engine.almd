@@ -1,0 +1,289 @@
+import self.gguf
+import self.shaders
+
+@extern(wasm, "js", "gpu_shader")
+fn gpu_shader(code: String) -> Int = _
+
+@extern(wasm, "js", "gpu_buffer")
+fn gpu_buffer(size: Int) -> Int = _
+
+@extern(wasm, "js", "gpu_numbers")
+fn gpu_numbers(a: Int, b: Int, c: Int) -> Int = _
+
+@extern(wasm, "js", "gpu_set")
+fn gpu_set(numbers: Int, a: Int, b: Int) -> Unit = _
+
+@extern(wasm, "js", "gpu_load")
+fn gpu_load(buffer: Int, at: Int, size: Int) -> Unit = _
+
+@extern(wasm, "js", "gpu_bind")
+fn gpu_bind(shader: Int, buffers: String) -> Int = _
+
+@extern(wasm, "js", "gpu_run")
+fn gpu_run(shader: Int, bind: Int, groups: Int) -> Unit = _
+
+@extern(wasm, "js", "gpu_submit")
+fn gpu_submit() -> Unit = _
+
+@extern(wasm, "js", "gpu_free")
+fn gpu_free(buffer: Int) -> Unit = _
+
+type Shaders = { unpack: Int, table: Int, multiply: Int, embed: Int, norm: Int, turn: Int, keep: Int, attend: Int, gate: Int, add: Int }
+
+type Shape = { layers: Int, width: Int, heads: Int, shared: Int, dim: Int, inner: Int, words: Int, theta: Float }
+
+type Op = { shader: Int, bind: Int, groups: Int }
+
+type Weights = { signs: Int, scales: Int, cols: Int, rows: Int }
+
+type Engine = { file: gguf.File, shape: Shape, sh: Shaders, step: Int, logits: Int, ops: List[Op], words: Weights, h: Int, x: Int, q0: Int, q: Int, k0: Int, k: Int, v: Int, a: Int, o: Int, h2: Int, g: Int, u: Int, f: Int, small: Int, big: Int }
+
+let room = 2048
+
+fn groups(n: Int) -> Int = (n + 63) / 64
+
+fn op(shader: Int, buffers: List[Int], n: Int) -> Op = {
+  shader: shader,
+  bind: gpu_bind(shader, buffers |> list.map((b) => "${b}") |> list.join(" ")),
+  groups: n,
+}
+
+fn run(o: Op) -> Unit = gpu_run(o.shader, o.bind, o.groups)
+
+fn tensor(file: gguf.File, name: String) -> Result[gguf.Tensor, String] = match file.tensors |> list.find((t) => t.name == name) {
+  some(t) => ok(t),
+  none => err("the model has no tensor named ${name}"),
+}
+
+fn weights(file: gguf.File, sh: Shaders, name: String) -> Result[Weights, String] = {
+  let t = tensor(file, name)!
+  let blocks = t.cols / 128 * t.rows
+  let raw = gpu_buffer(blocks * 18)
+  let out = {
+    signs: gpu_buffer(blocks * 16),
+    scales: gpu_buffer(blocks * 4),
+    cols: t.cols,
+    rows: t.rows,
+  }
+  gpu_load(raw, t.at, blocks * 18)
+  run(op(sh.unpack, [
+    raw,
+    out.signs,
+    out.scales
+  ], groups(blocks / 2)))
+  gpu_submit()
+  gpu_free(raw)
+  ok(out)
+}
+
+fn gain(file: gguf.File, name: String) -> Result[Int, String] = {
+  let t = tensor(file, name)!
+  let b = gpu_buffer(t.cols * 4)
+  gpu_load(b, t.at, t.cols * 4)
+  ok(b)
+}
+
+fn shape(file: gguf.File) -> Result[Shape, String] = {
+  let at = (key) => file.ints["qwen3.${key}"] ?? 0
+  let words = tensor(file, "token_embd.weight")!
+  let s = {
+    layers: at("block_count"),
+    width: at("embedding_length"),
+    heads: at("attention.head_count"),
+    shared: at("attention.head_count_kv"),
+    dim: at("attention.key_length"),
+    inner: at("feed_forward_length"),
+    words: words.rows,
+    theta: file.floats["qwen3.rope.freq_base"] ?? 1000000.0,
+  }
+  if s.layers > 0 and s.dim > 0 then ok(s) else err("the model is not a Qwen3 model")
+}
+
+fn compile() -> Shaders = {
+  unpack: gpu_shader(shaders.unpack()),
+  table: gpu_shader(shaders.table()),
+  multiply: gpu_shader(shaders.multiply()),
+  embed: gpu_shader(shaders.embed()),
+  norm: gpu_shader(shaders.norm()),
+  turn: gpu_shader(shaders.turn()),
+  keep: gpu_shader(shaders.keep()),
+  attend: gpu_shader(shaders.attend()),
+  gate: gpu_shader(shaders.gate()),
+  add: gpu_shader(shaders.add()),
+}
+
+fn open(file: gguf.File) -> Result[Engine, String] = {
+  let s = shape(file)!
+  let sh = compile()
+  let words = weights(file, sh, "token_embd.weight")!
+  let step = gpu_numbers(0, 0, 0)
+  let h = gpu_buffer(s.width * 4)
+  ok({
+    file: file,
+    shape: s,
+    sh: sh,
+    step: step,
+    logits: gpu_buffer(s.words * 4),
+    ops: [
+      op(
+        sh.embed,
+        [
+          words.signs,
+          words.scales,
+          h,
+          gpu_numbers(s.width, 0, 0),
+          step
+        ],
+        groups(s.width),
+      )
+    ],
+    words: words,
+    h: h,
+    x: gpu_buffer(s.width * 4),
+    q0: gpu_buffer(s.heads * s.dim * 4),
+    q: gpu_buffer(s.heads * s.dim * 4),
+    k0: gpu_buffer(s.shared * s.dim * 4),
+    k: gpu_buffer(s.shared * s.dim * 4),
+    v: gpu_buffer(s.shared * s.dim * 4),
+    a: gpu_buffer(s.heads * s.dim * 4),
+    o: gpu_buffer(s.width * 4),
+    h2: gpu_buffer(s.width * 4),
+    g: gpu_buffer(s.inner * 4),
+    u: gpu_buffer(s.inner * 4),
+    f: gpu_buffer(s.inner * 4),
+    small: gpu_buffer(s.width * 16),
+    big: gpu_buffer(s.inner * 16),
+  })
+}
+
+fn table(e: Engine, x: Int, n: Int, sums: Int) -> Op = op(
+  e.sh.table,
+  [
+    x,
+    sums,
+    gpu_numbers(n, 0, 0)
+  ],
+  groups(n / 4),
+)
+
+fn multiply(e: Engine, w: Weights, sums: Int, y: Int) -> Op = op(
+  e.sh.multiply,
+  [
+    w.signs,
+    w.scales,
+    sums,
+    y,
+    gpu_numbers(w.cols, w.rows, 0)
+  ],
+  groups(w.rows),
+)
+
+fn norm(e: Engine, x: Int, gains: Int, y: Int, n: Int, times: Int) -> Op = op(
+  e.sh.norm,
+  [
+    x,
+    gains,
+    y,
+    gpu_numbers(n, 0, 0)
+  ],
+  times,
+)
+
+fn add(e: Engine, a: Int, b: Int, y: Int) -> Op = op(
+  e.sh.add,
+  [
+    a,
+    b,
+    y,
+    gpu_numbers(e.shape.width, 0, 0)
+  ],
+  groups(e.shape.width),
+)
+
+fn layer(e: Engine, n: Int) -> Result[List[Op], String] = {
+  let s = e.shape
+  let w = (name) => weights(e.file, e.sh, "blk.${n}.${name}.weight")
+  let g = (name) => gain(e.file, "blk.${n}.${name}_norm.weight")
+  let shared = s.shared * s.dim
+  let keys = gpu_buffer(room * shared * 2)
+  let values = gpu_buffer(room * shared * 2)
+  let turned = gpu_numbers(s.dim, float32.to_bits(float32.from(s.theta)), 0)
+  let kept = gpu_numbers(shared, s.dim, room)
+  ok([
+    norm(e, e.h, g("attn")!, e.x, s.width, 1),
+    table(e, e.x, s.width, e.small),
+    multiply(e, w("attn_q")!, e.small, e.q0),
+    multiply(e, w("attn_k")!, e.small, e.k0),
+    multiply(e, w("attn_v")!, e.small, e.v),
+    norm(e, e.q0, g("attn_q")!, e.q, s.dim, s.heads),
+    norm(e, e.k0, g("attn_k")!, e.k, s.dim, s.shared),
+    op(e.sh.turn, [
+      e.q,
+      turned,
+      e.step
+    ], s.heads),
+    op(e.sh.turn, [
+      e.k,
+      turned,
+      e.step
+    ], s.shared),
+    op(e.sh.keep, [
+      e.k,
+      keys,
+      kept,
+      e.step
+    ], groups(shared / 4)),
+    op(e.sh.keep, [
+      e.v,
+      values,
+      kept,
+      e.step
+    ], groups(shared / 4)),
+    op(
+      e.sh.attend,
+      [
+        e.q,
+        keys,
+        values,
+        e.a,
+        gpu_numbers(s.dim, s.heads, s.shared),
+        e.step
+      ],
+      s.heads,
+    ),
+    table(e, e.a, s.heads * s.dim, e.small),
+    multiply(e, w("attn_output")!, e.small, e.o),
+    add(e, e.h, e.o, e.h2),
+    norm(e, e.h2, g("ffn")!, e.x, s.width, 1),
+    table(e, e.x, s.width, e.small),
+    multiply(e, w("ffn_gate")!, e.small, e.g),
+    multiply(e, w("ffn_up")!, e.small, e.u),
+    op(
+      e.sh.gate,
+      [
+        e.g,
+        e.u,
+        e.f,
+        gpu_numbers(s.inner, 0, 0)
+      ],
+      groups(s.inner),
+    ),
+    table(e, e.f, s.inner, e.big),
+    multiply(e, w("ffn_down")!, e.big, e.o),
+    add(e, e.h2, e.o, e.h)
+  ])
+}
+
+fn finish(e: Engine) -> Result[List[Op], String] = ok([
+  norm(e, e.h, gain(e.file, "output_norm.weight")!, e.x, e.shape.width, 1),
+  table(e, e.x, e.shape.width, e.small),
+  multiply(e, e.words, e.small, e.logits)
+])
+
+fn forward(e: Engine, token: Int, at: Int) -> Unit = {
+  gpu_set(e.step, token, at)
+  for o in e.ops {
+    run(o)
+  }
+  gpu_submit()
+}

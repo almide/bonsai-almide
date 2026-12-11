@@ -1,0 +1,111 @@
+type Tensor = { name: String, cols: Int, rows: Int, kind: Int, at: Int }
+
+type File = { ints: Map[String, Int], floats: Map[String, Float], tokens: List[String], merges: List[String], tensors: List[Tensor] }
+
+fn u32(b: Bytes, at: Int) -> Int = bytes.get_u32_le(b, at) ?? 0
+
+fn u64(b: Bytes, at: Int) -> Int = bytes.get_i64_le(b, at) ?? 0
+
+fn text(b: Bytes, at: Int) -> (String, Int) = {
+  let end = at + 8 + u64(b, at)
+  (bytes.to_string_lossy(bytes.slice(b, at + 8, end)), end)
+}
+
+fn width(kind: Int) -> Int = match kind {
+  0 => 1,
+  1 => 1,
+  7 => 1,
+  2 => 2,
+  3 => 2,
+  10 => 8,
+  11 => 8,
+  12 => 8,
+  _ => 4,
+}
+
+fn texts(b: Bytes, at: Int, count: Int) -> (List[String], Int) = {
+  var out: List[String] = []
+  var p = at
+  for _ in 0..<count {
+    let (s, next) = text(b, p)
+    list.push(out, s)
+    p = next
+  }
+  (out, p)
+}
+
+fn after(b: Bytes, at: Int, kind: Int) -> Int = match kind {
+  8 => at + 8 + u64(b, at),
+  9 => {
+    let inner = u32(b, at)
+    let count = u64(b, at + 4)
+    if inner == 8 then {
+      var p = at + 12
+      for _ in 0..<count {
+        p = p + 8 + u64(b, p)
+      }
+      p
+    } else at + 12 + count * width(inner)
+  },
+  _ => at + width(kind),
+}
+
+fn parse(b: Bytes) -> Result[File, String] =
+  if u32(b, 0) != 1179993927 then err("this is not a GGUF file")
+  else {
+    var ints: Map[String, Int] = [:]
+    var floats: Map[String, Float] = [:]
+    var tokens: List[String] = []
+    var merges: List[String] = []
+    var tensors: List[Tensor] = []
+    var p = 24
+    for _ in 0..<u64(b, 16) {
+      let (key, at) = text(b, p)
+      let kind = u32(b, at)
+      let value = at + 4
+      match kind {
+        4 => {
+          ints[key] = u32(b, value)
+        },
+        5 => {
+          ints[key] = u32(b, value)
+        },
+        10 => {
+          ints[key] = u64(b, value)
+        },
+        6 => {
+          floats[key] = bytes.get_f32_le(b, value) ?? 0.0
+        },
+        _ => (),
+      }
+      if key == "tokenizer.ggml.tokens" then {
+        let (all, _) = texts(b, value + 12, u64(b, value + 4))
+        tokens = all
+      } else ()
+      if key == "tokenizer.ggml.merges" then {
+        let (all, _) = texts(b, value + 12, u64(b, value + 4))
+        merges = all
+      } else ()
+      p = after(b, value, kind)
+    }
+    for _ in 0..<u64(b, 8) {
+      let (name, at) = text(b, p)
+      let dims = u32(b, at)
+      let rows = if dims > 1 then u64(b, at + 12) else 1
+      let rest = at + 4 + dims * 8
+      list.push(
+        tensors,
+        { name: name, cols: u64(b, at + 4), rows: rows, kind: u32(b, rest), at: u64(b, rest + 4) },
+      )
+      p = rest + 12
+    }
+    let align = map.get(ints, "general.alignment") ?? 32
+    let data = (p + align - 1) / align * align
+    ok({
+      ints: ints,
+      floats: floats,
+      tokens: tokens,
+      merges: merges,
+      tensors: tensors |> list.map((t) => { ...t, at: t.at + data }),
+    })
+  }

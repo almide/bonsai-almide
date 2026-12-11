@@ -1,0 +1,8 @@
+[package]
+name = "bonsai_web"
+version = "0.2.0"
+description = "Bonsai 1.7B on WebGPU: the model file, the tokenizer, the GPU program and the sampling, all in Almide"
+
+[permissions]
+allow = []
+native = ["."]

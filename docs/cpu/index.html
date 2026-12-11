@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Bonsai × Almide — Browser chat</title>
+<style>
+  body { font: 14px/1.55 -apple-system, system-ui, sans-serif; max-width: 780px; margin: 2em auto; padding: 0 1em; color: #222; }
+  h1 { font-size: 1.4em; margin-bottom: 0.2em; }
+  .sub { color: #666; margin-top: 0; font-size: 0.95em; }
+  fieldset { border: 1px solid #ccc; padding: 1em; margin: 1em 0; }
+  legend { font-weight: bold; }
+  button { padding: 0.6em 1.2em; font-size: 1em; margin: 0.2em 0.4em 0.2em 0; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  pre { background: #f4f4f4; padding: 0.8em; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; font-size: 12px; }
+  .status { color: #666; font-style: italic; margin: 0.4em 0; }
+  .error { color: #c33; }
+  .ok { color: #282; }
+  .row { margin: 0.4em 0; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 0.6em; }
+  .chat { border: 1px solid #ddd; padding: 0.8em; border-radius: 6px; min-height: 60px; background: #fbfbfd; font-size: 15px; line-height: 1.6; }
+  .chat .user { color: #333; margin-bottom: 0.6em; white-space: pre-wrap; }
+  .chat .ai { color: #145; background: #eef3fa; padding: 0.4em 0.6em; border-radius: 3px; white-space: pre-wrap; }
+  .chat b { color: #555; }
+  .progress { height: 6px; background: #eee; border-radius: 3px; overflow: hidden; margin: 0.4em 0; }
+  .progress > div { height: 100%; background: #4a9; width: 0%; transition: width 0.2s; }
+  .footer { color: #888; font-size: 0.85em; margin-top: 1em; }
+</style>
+</head>
+<body>
+<h1>Bonsai × Almide — the CPU version</h1>
+<p class="sub">This is the version from April. <a href="../">The current one runs on your GPU</a> and is about a hundred times faster.</p>
+<p class="sub">Bonsai 1-bit LLM (1.7B, Qwen3 arch) compiled from <a href="https://github.com/almide/almide">Almide</a> to WebAssembly. Pure Almide inference — not a JS ML framework wrapper.</p>
+
+<fieldset>
+  <legend>Startup</legend>
+  <div id="bootStatus" class="status">initialising…</div>
+  <div class="progress"><div id="bootBar"></div></div>
+</fieldset>
+
+<fieldset>
+  <legend>Chat</legend>
+  <div class="row">
+    <label>System: <input id="systemInput" type="text" style="width: 100%; box-sizing: border-box" value="You are a helpful assistant." /></label>
+  </div>
+  <div class="row">
+    <textarea id="promptInput" rows="2" placeholder="Type a message, e.g. 'Hello' or 'What is the capital of Japan?'">What is the capital of Japan?</textarea>
+  </div>
+  <div class="row">
+    Max new tokens:
+    <input id="maxNew" type="number" value="80" min="1" max="256" style="width: 5em" />
+    Temp:
+    <input id="temperature" type="number" value="0.8" min="0" max="2" step="0.1" style="width: 4em" />
+    Top-k:
+    <input id="topK" type="number" value="40" min="1" max="200" style="width: 4em" />
+    Penalty:
+    <input id="penalty" type="number" value="1.3" min="1.0" max="2.0" step="0.05" style="width: 4.5em" />
+    Seed:
+    <input id="seed" type="number" value="42" min="0" style="width: 6em" />
+    <button id="sendBtn" disabled>Send (KV cache streaming)</button>
+    <span id="runStatus" class="status">waiting for model…</span>
+  </div>
+  <div id="chat" class="chat"></div>
+</fieldset>
+
+<details>
+  <summary>Logs</summary>
+  <pre id="log"></pre>
+</details>
+
+<p class="footer">
+  Chat: Qwen3 chat template is applied (<code>tokenizer.apply_chat_template</code> → ChatML with
+  <code>&lt;|im_start|&gt;</code> markers) so base Bonsai behaves as an assistant. Streams with
+  KV cache: first call does full prompt eval, then each generated token is one attention step
+  over cached K/V (<code>predict_step_kv_bytes</code>). KV state round-trips through
+  <code>List[Bytes]</code> between steps — JS copies caches out, <code>__heap_restore</code>s
+  scratch, feeds them back. Sampling (temperature + top-k + repetition penalty) inside Almide;
+  JS supplies PRNG-derived <code>rand01</code>. Generation stops on
+  <code>&lt;|im_end|&gt;</code>. Weights stay packed in Q1_0 via
+  <code>matrix.linear_q1_0_row_no_bias</code>. Model cached in IndexedDB on first run.
+</p>
+
+<script type="module">
+import { makeWasi } from './wasi_shim.js';
+import { AutoTokenizer } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4/+esm';
+
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (s) => s
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const logEl = $('log');
+const log = (msg) => { logEl.textContent += msg + '\n'; logEl.scrollTop = logEl.scrollHeight; };
+const bootStatus = (msg, cls) => { const el = $('bootStatus'); el.textContent = msg; el.className = 'status' + (cls ? ' ' + cls : ''); };
+const bootBar = (pct) => { $('bootBar').style.width = Math.max(0, Math.min(100, pct)) + '%'; };
+const runStatus = (msg, cls) => { const el = $('runStatus'); el.textContent = msg; el.className = 'status' + (cls ? ' ' + cls : ''); };
+
+// Fetch Bonsai directly from Hugging Face. HF permits CORS on /resolve/.
+const GGUF_URL = 'https://huggingface.co/prism-ml/Bonsai-1.7B-gguf/resolve/main/Bonsai-1.7B-Q1_0.gguf';
+const IDB_NAME = 'bonsai-cache';
+const IDB_STORE = 'blobs';
+const IDB_KEY = 'bonsai-1.7b-q1_0';
+
+let wasmInstance = null, wasmMemory = null, modelPtr = 0, tokenizer = null;
+
+function openIdb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbGet(key) {
+  try {
+    const db = await openIdb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  } catch { return null; }
+}
+async function idbSet(key, value) {
+  try {
+    const db = await openIdb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const req = tx.objectStore(IDB_STORE).put(value, key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch {}
+}
+
+async function fetchWithProgress(url, onProgress) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error('fetch ' + url + ': HTTP ' + resp.status);
+  const total = Number(resp.headers.get('content-length') || 0);
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (total) onProgress(received, total);
+  }
+  const buf = new Uint8Array(received);
+  let offset = 0;
+  for (const c of chunks) { buf.set(c, offset); offset += c.length; }
+  return buf;
+}
+
+function readResultInt(rp) {
+  const v = new DataView(wasmMemory.buffer);
+  const tag = v.getInt32(rp >>> 0, true);
+  if (tag !== 0) {
+    const payload = v.getInt32((rp >>> 0) + 4, true) >>> 0;
+    const l = v.getInt32(payload, true);
+    throw new Error('Almide err: ' + new TextDecoder().decode(new Uint8Array(wasmMemory.buffer, payload + 4, l)));
+  }
+  return Number(v.getBigInt64((rp >>> 0) + 4, true));
+}
+
+// Read Result[(Int, List[Bytes], List[Bytes]), String]. Memory may grow
+// during the call, so rebind DataView after every pointer follow. The
+// returned kv bytes are copied into fresh ArrayBuffers so they survive
+// __heap_restore.
+function readResultTupleIntKV(rp) {
+  let v = new DataView(wasmMemory.buffer);
+  const tag = v.getInt32(rp, true);
+  if (tag !== 0) {
+    const errPtr = v.getInt32(rp + 4, true) >>> 0;
+    const el = v.getInt32(errPtr, true);
+    throw new Error('Almide err: ' + new TextDecoder().decode(new Uint8Array(wasmMemory.buffer, errPtr + 4, el)));
+  }
+  const tuplePtr = v.getInt32(rp + 4, true) >>> 0;
+  v = new DataView(wasmMemory.buffer);
+  const nextTok = Number(v.getBigInt64(tuplePtr, true));
+  const keysListPtr = v.getInt32(tuplePtr + 8, true) >>> 0;
+  const valuesListPtr = v.getInt32(tuplePtr + 12, true) >>> 0;
+  return {
+    next: nextTok,
+    keys: copyBytesListOut(keysListPtr),
+    values: copyBytesListOut(valuesListPtr),
+  };
+}
+
+// Copy a List[Bytes] at `listPtr` into an Array<Uint8Array> owned by JS.
+function copyBytesListOut(listPtr) {
+  let v = new DataView(wasmMemory.buffer);
+  const len = v.getInt32(listPtr, true);
+  const out = [];
+  for (let i = 0; i < len; i++) {
+    v = new DataView(wasmMemory.buffer);
+    const bp = v.getInt32(listPtr + 4 + i * 4, true) >>> 0;
+    const bl = v.getInt32(bp, true);
+    const copy = new Uint8Array(bl);
+    copy.set(new Uint8Array(wasmMemory.buffer, bp + 4, bl));
+    out.push(copy);
+  }
+  return out;
+}
+
+// Allocate a List[Bytes] in WASM memory from an Array<Uint8Array>.
+// Each Bytes gets its own alloc; the outer list stores their pointers.
+function writeBytesList(arrs) {
+  const { __alloc } = wasmInstance.exports;
+  const bytesPtrs = new Array(arrs.length);
+  for (let i = 0; i < arrs.length; i++) {
+    const a = arrs[i];
+    const p = __alloc(4 + a.length) >>> 0;
+    const v = new DataView(wasmMemory.buffer);
+    v.setInt32(p, a.length, true);
+    new Uint8Array(wasmMemory.buffer, p + 4, a.length).set(a);
+    bytesPtrs[i] = p;
+  }
+  const listPtr = __alloc(4 + bytesPtrs.length * 4) >>> 0;
+  const v = new DataView(wasmMemory.buffer);
+  v.setInt32(listPtr, bytesPtrs.length, true);
+  for (let i = 0; i < bytesPtrs.length; i++) {
+    v.setInt32(listPtr + 4 + i * 4, bytesPtrs[i], true);
+  }
+  return listPtr;
+}
+
+// Read Result[List[Int], String]. Memory may have grown during the call,
+// so rebind the DataView after every pointer follow.
+function readResultIntList(rp) {
+  let v = new DataView(wasmMemory.buffer);
+  const tag = v.getInt32(rp, true);
+  if (tag !== 0) {
+    const payload = Number(v.getBigInt64(rp + 4, true));
+    v = new DataView(wasmMemory.buffer);
+    const l = v.getInt32(payload, true);
+    throw new Error('Almide err: ' + new TextDecoder().decode(new Uint8Array(wasmMemory.buffer, payload + 4, l)));
+  }
+  const lp = Number(v.getBigInt64(rp + 4, true)) >>> 0;
+  v = new DataView(wasmMemory.buffer);
+  const len = v.getInt32(lp, true);
+  const out = [];
+  for (let i = 0; i < len; i++) {
+    out.push(Number(v.getBigInt64(lp + 4 + i * 8, true)));
+  }
+  return out;
+}
+
+function writeTokenList(tokens) {
+  const { __alloc } = wasmInstance.exports;
+  const ptr = (__alloc(4 + tokens.length * 8) >>> 0);
+  const view = new DataView(wasmMemory.buffer);
+  view.setInt32(ptr, tokens.length, true);
+  for (let i = 0; i < tokens.length; i++) {
+    view.setBigInt64(ptr + 4 + i * 8, BigInt(tokens[i]), true);
+  }
+  return ptr;
+}
+
+async function boot() {
+  try {
+    // WASM
+    bootStatus('loading WASM runtime…'); bootBar(5);
+    const wasmBuf = await (await fetch('./bonsai.wasm')).arrayBuffer();
+    const wasi = makeWasi({ stdout: (s) => log('[out] ' + s), stderr: (s) => log('[err] ' + s) });
+    const { instance } = await WebAssembly.instantiate(wasmBuf, wasi.imports);
+    wasi.setMemory(instance.exports.memory);
+    if (instance.exports._initialize) instance.exports._initialize();
+    wasmInstance = instance;
+    wasmMemory = instance.exports.memory;
+    log('WASM instantiated; health = ' + instance.exports.wasm_health_check());
+    bootBar(15);
+
+    // Model
+    let modelBuf = await idbGet(IDB_KEY);
+    if (modelBuf) {
+      bootStatus('loading cached Bonsai from IndexedDB…'); bootBar(60);
+      log('using IndexedDB cache (' + (modelBuf.byteLength / 1024 / 1024).toFixed(1) + ' MB)');
+    } else {
+      bootStatus('downloading Bonsai weights (~248 MB)…'); bootBar(20);
+      modelBuf = await fetchWithProgress(GGUF_URL, (r, t) => {
+        const pct = 20 + Math.floor(60 * r / t);
+        bootBar(pct);
+        bootStatus('downloading Bonsai weights (' + (r / 1024 / 1024).toFixed(1) + ' / ' + (t / 1024 / 1024).toFixed(1) + ' MB)…');
+      });
+      log('downloaded ' + modelBuf.byteLength + ' bytes');
+      await idbSet(IDB_KEY, modelBuf);
+      log('cached to IndexedDB');
+    }
+    bootBar(80);
+    bootStatus('writing weights into WASM memory (~2.5 GB heap growth)…');
+    const { __alloc } = wasmInstance.exports;
+    modelPtr = (__alloc(4 + modelBuf.byteLength) >>> 0);
+    new DataView(wasmMemory.buffer).setInt32(modelPtr, modelBuf.byteLength, true);
+    new Uint8Array(wasmMemory.buffer).set(new Uint8Array(modelBuf), modelPtr + 4);
+    log('model written at ptr=' + modelPtr);
+    bootBar(90);
+
+    // Tokenizer
+    bootStatus('loading Qwen3 tokenizer…');
+    tokenizer = await AutoTokenizer.from_pretrained('Qwen/Qwen3-1.7B');
+    log('tokenizer ready');
+    bootBar(100);
+    bootStatus('ready — type a prompt and press Send.', 'ok');
+    $('sendBtn').disabled = false;
+    runStatus('ready.');
+  } catch (err) {
+    bootStatus('startup failed: ' + err.message, 'error');
+    log('BOOT ERROR: ' + (err.stack || err));
+  }
+}
+
+$('sendBtn').addEventListener('click', async () => {
+  if (!modelPtr || !tokenizer) return;
+  $('sendBtn').disabled = true;
+  const systemMsg = $('systemInput').value || 'You are a helpful assistant.';
+  const userMsg = $('promptInput').value;
+  const nNew = Math.min(256, Math.max(1, parseInt($('maxNew').value, 10)));
+  const temperature = Math.max(0, Math.min(2, parseFloat($('temperature').value)));
+  const topK = Math.max(1, Math.min(200, parseInt($('topK').value, 10)));
+  const repeatPenalty = Math.max(1.0, Math.min(2.0, parseFloat($('penalty').value)));
+  const repeatWindow = 32;
+  const seedStart = Math.max(0, parseInt($('seed').value, 10) >>> 0) || 1;
+  // mulberry32: good uniformity even for small seeds, no warm-up needed.
+  let rngState = (seedStart * 2654435769) >>> 0;
+  const nextRand = () => {
+    rngState = (rngState + 0x6D2B79F5) >>> 0;
+    let t = rngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
+  };
+  const chatEl = $('chat');
+  try {
+    runStatus('applying chat template…');
+    const messages = [
+      { role: 'system', content: systemMsg },
+      { role: 'user', content: userMsg },
+    ];
+    // apply_chat_template wraps messages in Qwen3's <|im_start|>role\n...<|im_end|>
+    // markers and adds <|im_start|>assistant\n so the model continues as assistant.
+    // Return shape differs across transformers.js versions:
+    //  - v3: plain number[] (tokenize:true, return_tensor:false)
+    //  - v4: { input_ids: number[] } (tokenize:true, return_tensor:false)
+    //  - both, if return_tensor not honored: Tensor with .data
+    const encoded = tokenizer.apply_chat_template(messages, {
+      add_generation_prompt: true,
+      tokenize: true,
+      return_tensor: false,
+    });
+    let tokens;
+    if (Array.isArray(encoded)) {
+      tokens = encoded.map((n) => Number(n));
+    } else if (encoded && Array.isArray(encoded.input_ids)) {
+      tokens = encoded.input_ids.map((n) => Number(n));
+    } else if (encoded?.input_ids?.data) {
+      tokens = Array.from(encoded.input_ids.data, (n) => Number(n));
+    } else if (encoded?.data) {
+      tokens = Array.from(encoded.data, (n) => Number(n));
+    } else {
+      const shape = encoded == null
+        ? String(encoded)
+        : `type=${typeof encoded} ctor=${encoded.constructor?.name ?? '?'} keys=${Object.keys(encoded).join(',')}`;
+      throw new Error('apply_chat_template returned unexpected shape: ' + shape);
+    }
+    log('chat template → ' + JSON.stringify(tokenizer.decode(tokens, { skip_special_tokens: false })));
+    log('prompt tokens (' + tokens.length + '): ' + tokens.join(', '));
+    log(`sampling: temperature=${temperature} top_k=${topK} penalty=${repeatPenalty} seed=${seedStart}`);
+
+    chatEl.innerHTML =
+      '<div class="user"><b>You:</b> ' + escapeHtml(userMsg) + '</div>' +
+      '<div class="ai"><b>Assistant:</b> <span class="ai-text"></span></div>';
+    const aiEl = chatEl.querySelector('.ai-text');
+
+    // Qwen3 end-of-turn / end-of-text tokens — stop streaming when seen.
+    const EOS_TOKENS = new Set([151643, 151645]);
+
+    const {
+      __heap_save, __heap_restore,
+      predict_prompt_kv_bytes, predict_step_kv_bytes,
+    } = wasmInstance.exports;
+    const sessionMark = __heap_save() >>> 0;
+
+    // Prompt eval: full 28-layer forward over `tokens`, KV cache produced
+    // as List[Bytes] per layer. JS copies the caches out to ArrayBuffers,
+    // then __heap_restores the bump allocator so the next step starts
+    // with a flat heap.
+    runStatus(`prompt eval (${tokens.length} tokens)…`);
+    await new Promise((r) => setTimeout(r, 30));
+    const promptListPtr = writeTokenList(tokens);
+    const t0 = performance.now();
+    const rp0 = predict_prompt_kv_bytes(
+      modelPtr, promptListPtr,
+      temperature, BigInt(topK), nextRand(),
+      repeatPenalty,
+    );
+    const { next: firstTok, keys: keys0, values: values0 } = readResultTupleIntKV(rp0);
+    const promptElapsed = performance.now() - t0;
+    __heap_restore(sessionMark);
+
+    if (EOS_TOKENS.has(firstTok)) {
+      runStatus(`done — assistant replied with 0 tokens (${(promptElapsed / 1000).toFixed(1)}s prompt eval).`, 'ok');
+      return;
+    }
+    const generated = [firstTok];
+    aiEl.textContent = tokenizer.decode(generated, { skip_special_tokens: true });
+    const bytesPerLayer = keys0[0] ? keys0[0].length : 0;
+    log(`  prompt eval: next tok ${firstTok} in ${(promptElapsed / 1000).toFixed(1)}s (${keys0.length} layers × ${bytesPerLayer} B/layer = ${(keys0.length * bytesPerLayer / 1024 / 1024).toFixed(2)} MB kv)`);
+
+    // Streaming steps: per-token, feed the JS-owned kv bytes back into
+    // WASM, call predict_step_kv_bytes, copy the updated kv bytes out
+    // again, __heap_restore. 1-token-at-a-time attention → ~1-2 s each
+    // instead of the non-KV path's ~10 s.
+    let totalElapsed = promptElapsed;
+    let pos = tokens.length;
+    let lastTok = firstTok;
+    let curKeys = keys0;
+    let curValues = values0;
+    const recentHistory = [...tokens, firstTok];
+    for (let step = 1; step < nNew; step++) {
+      runStatus(`streaming token ${step + 1}/${nNew} (pos ${pos})…`);
+      await new Promise((r) => setTimeout(r, 30));
+      const keysListPtr = writeBytesList(curKeys);
+      const valuesListPtr = writeBytesList(curValues);
+      const recent = recentHistory.slice(-repeatWindow);
+      const recentPtr = writeTokenList(recent);
+      const ts = performance.now();
+      const rpi = predict_step_kv_bytes(
+        modelPtr,
+        keysListPtr,
+        valuesListPtr,
+        BigInt(lastTok),
+        BigInt(pos),
+        recentPtr,
+        temperature,
+        BigInt(topK),
+        nextRand(),
+        repeatPenalty,
+      );
+      const { next, keys: nk, values: nv } = readResultTupleIntKV(rpi);
+      const elapsed = performance.now() - ts;
+      totalElapsed += elapsed;
+      __heap_restore(sessionMark);
+      curKeys = nk;
+      curValues = nv;
+      lastTok = next;
+      pos += 1;
+      generated.push(next);
+      recentHistory.push(next);
+      aiEl.textContent = tokenizer.decode(generated, { skip_special_tokens: true });
+      log(`  step ${step}: token ${next} → ${JSON.stringify(tokenizer.decode([next]))} in ${(elapsed / 1000).toFixed(1)}s`);
+      if (EOS_TOKENS.has(next)) {
+        log('  hit EOS, stopping early');
+        break;
+      }
+    }
+    runStatus(`done — ${generated.length} tokens in ${(totalElapsed / 1000).toFixed(1)}s total (${(totalElapsed / generated.length / 1000).toFixed(1)}s / token).`, 'ok');
+  } catch (err) {
+    runStatus('error: ' + err.message, 'error');
+    log('ERROR: ' + (err.stack || err));
+  } finally {
+    $('sendBtn').disabled = false;
+  }
+});
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+fn unpack() -> String = r"""
+@group(0) @binding(0) var<storage, read> raw: array<u32>;
+@group(0) @binding(1) var<storage, read_write> signs: array<vec4<u32>>;
+@group(0) @binding(2) var<storage, read_write> scales: array<f32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  let pair = g.x;
+  if (pair * 2u + 1u >= arrayLength(&scales)) { return; }
+  let a = pair * 9u;
+  let w = array<u32, 5>(raw[a], raw[a + 1u], raw[a + 2u], raw[a + 3u], raw[a + 4u]);
+  scales[pair * 2u] = unpack2x16float(w[0]).x;
+  scales[pair * 2u + 1u] = unpack2x16float(w[4]).y;
+  signs[pair * 2u] = vec4<u32>((w[0] >> 16u) | (w[1] << 16u), (w[1] >> 16u) | (w[2] << 16u), (w[2] >> 16u) | (w[3] << 16u), (w[3] >> 16u) | (w[4] << 16u));
+  signs[pair * 2u + 1u] = vec4<u32>(raw[a + 5u], raw[a + 6u], raw[a + 7u], raw[a + 8u]);
+}
+"""
+
+fn table() -> String = r"""
+@group(0) @binding(0) var<storage, read> x: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> sums: array<f32>;
+@group(0) @binding(2) var<uniform> size: vec4<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x * 4u >= size.x) { return; }
+  let v = x[g.x];
+  for (var i = 0u; i < 16u; i++) {
+    sums[g.x * 16u + i] = dot(v, select(vec4<f32>(-1.0), vec4<f32>(1.0), (vec4<u32>(i) & vec4<u32>(1u, 2u, 4u, 8u)) != vec4<u32>(0u)));
+  }
+}
+"""
+
+fn multiply() -> String = r"""
+@group(0) @binding(0) var<storage, read> signs: array<vec4<u32>>;
+@group(0) @binding(1) var<storage, read> scales: array<f32>;
+@group(0) @binding(2) var<storage, read> sums: array<f32>;
+@group(0) @binding(3) var<storage, read_write> y: array<f32>;
+@group(0) @binding(4) var<uniform> size: vec4<u32>;
+fn word(bits: u32, at: u32) -> f32 {
+  let a = vec4<u32>(bits, bits >> 4u, bits >> 8u, bits >> 12u) & vec4<u32>(15u);
+  let b = vec4<u32>(bits >> 16u, bits >> 20u, bits >> 24u, bits >> 28u) & vec4<u32>(15u);
+  return sums[at + a.x] + sums[at + 16u + a.y] + sums[at + 32u + a.z] + sums[at + 48u + a.w]
+       + sums[at + 64u + b.x] + sums[at + 80u + b.y] + sums[at + 96u + b.z] + sums[at + 112u + b.w];
+}
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  let row = g.x;
+  if (row >= size.y) { return; }
+  let blocks = size.x / 128u;
+  var total = 0.0;
+  for (var b = 0u; b < blocks; b++) {
+    let s = signs[row * blocks + b];
+    let at = b * 512u;
+    total += scales[row * blocks + b] * (word(s.x, at) + word(s.y, at + 128u) + word(s.z, at + 256u) + word(s.w, at + 384u));
+  }
+  y[row] = total;
+}
+"""
+
+fn embed() -> String = r"""
+@group(0) @binding(0) var<storage, read> signs: array<vec4<u32>>;
+@group(0) @binding(1) var<storage, read> scales: array<f32>;
+@group(0) @binding(2) var<storage, read_write> h: array<f32>;
+@group(0) @binding(3) var<uniform> size: vec4<u32>;
+@group(0) @binding(4) var<uniform> step: vec4<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x >= size.x) { return; }
+  let at = step.x * (size.x / 128u) + g.x / 128u;
+  let on = (signs[at][(g.x % 128u) / 32u] >> (g.x % 32u)) & 1u;
+  h[g.x] = select(-scales[at], scales[at], on == 1u);
+}
+"""
+
+fn norm() -> String = r"""
+@group(0) @binding(0) var<storage, read> x: array<f32>;
+@group(0) @binding(1) var<storage, read> gain: array<f32>;
+@group(0) @binding(2) var<storage, read_write> y: array<f32>;
+@group(0) @binding(3) var<uniform> size: vec4<u32>;
+var<workgroup> part: array<f32, 64>;
+@compute @workgroup_size(64) fn main(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+  let n = size.x;
+  let base = w.x * n;
+  var s = 0.0;
+  for (var i = l; i < n; i += 64u) { s += x[base + i] * x[base + i]; }
+  part[l] = s;
+  workgroupBarrier();
+  for (var half = 32u; half > 0u; half >>= 1u) {
+    if (l < half) { part[l] += part[l + half]; }
+    workgroupBarrier();
+  }
+  let k = inverseSqrt(part[0] / f32(n) + 1e-6);
+  for (var i = l; i < n; i += 64u) { y[base + i] = x[base + i] * k * gain[i]; }
+}
+"""
+
+fn turn() -> String = r"""
+@group(0) @binding(0) var<storage, read_write> x: array<f32>;
+@group(0) @binding(1) var<uniform> size: vec4<u32>;
+@group(0) @binding(2) var<uniform> step: vec4<u32>;
+@compute @workgroup_size(64) fn main(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+  let half = size.x / 2u;
+  if (l >= half) { return; }
+  let a = w.x * size.x + l;
+  let angle = f32(step.y) * pow(bitcast<f32>(size.y), -f32(l) / f32(half));
+  let c = cos(angle);
+  let s = sin(angle);
+  let p = x[a];
+  let q = x[a + half];
+  x[a] = p * c - q * s;
+  x[a + half] = p * s + q * c;
+}
+"""
+
+fn keep() -> String = r"""
+@group(0) @binding(0) var<storage, read> x: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> past: array<vec2<u32>>;
+@group(0) @binding(2) var<uniform> size: vec4<u32>;
+@group(0) @binding(3) var<uniform> step: vec4<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x * 4u >= size.x) { return; }
+  let wide = size.y / 4u;
+  past[(g.x / wide * size.z + step.y) * wide + g.x % wide] = vec2<u32>(pack2x16float(x[g.x].xy), pack2x16float(x[g.x].zw));
+}
+"""
+
+fn attend() -> String = r"""
+@group(0) @binding(0) var<storage, read> q: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read> keys: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read> values: array<vec2<u32>>;
+@group(0) @binding(3) var<storage, read_write> y: array<vec4<f32>>;
+@group(0) @binding(4) var<uniform> size: vec4<u32>;
+@group(0) @binding(5) var<uniform> step: vec4<u32>;
+const threads = 128u;
+var<workgroup> score: array<f32, 2048>;
+var<workgroup> part: array<f32, threads>;
+var<workgroup> held: array<vec4<f32>, threads>;
+fn four(p: vec2<u32>) -> vec4<f32> { return vec4<f32>(unpack2x16float(p.x), unpack2x16float(p.y)); }
+@compute @workgroup_size(threads) fn main(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+  let wide = size.x / 4u;
+  let seen = step.y + 1u;
+  let base = w.x * size.z / size.y * 2048u * wide;
+  let mine = w.x * wide;
+  var top = -1e30;
+  for (var i = l; i < seen; i += threads) {
+    var s = 0.0;
+    for (var d = 0u; d < wide; d++) { s += dot(four(keys[base + i * wide + d]), q[mine + d]); }
+    score[i] = s * inverseSqrt(f32(size.x));
+    top = max(top, score[i]);
+  }
+  part[l] = top;
+  workgroupBarrier();
+  for (var half = threads / 2u; half > 0u; half >>= 1u) {
+    if (l < half) { part[l] = max(part[l], part[l + half]); }
+    workgroupBarrier();
+  }
+  let peak = part[0];
+  workgroupBarrier();
+  var sum = 0.0;
+  for (var i = l; i < seen; i += threads) {
+    score[i] = exp(score[i] - peak);
+    sum += score[i];
+  }
+  part[l] = sum;
+  workgroupBarrier();
+  for (var half = threads / 2u; half > 0u; half >>= 1u) {
+    if (l < half) { part[l] += part[l + half]; }
+    workgroupBarrier();
+  }
+  let k = 1.0 / part[0];
+  let lanes = threads / wide;
+  let d = l % wide;
+  var v = vec4<f32>(0.0);
+  for (var i = l / wide; i < seen; i += lanes) { v += score[i] * four(values[base + i * wide + d]); }
+  held[l] = v;
+  workgroupBarrier();
+  if (l < wide) {
+    for (var n = 1u; n < lanes; n++) { v += held[l + n * wide]; }
+    y[mine + l] = v * k;
+  }
+}
+"""
+
+fn gate() -> String = r"""
+@group(0) @binding(0) var<storage, read> a: array<f32>;
+@group(0) @binding(1) var<storage, read> b: array<f32>;
+@group(0) @binding(2) var<storage, read_write> y: array<f32>;
+@group(0) @binding(3) var<uniform> size: vec4<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x < size.x) { y[g.x] = a[g.x] / (1.0 + exp(-a[g.x])) * b[g.x]; }
+}
+"""
+
+fn add() -> String = r"""
+@group(0) @binding(0) var<storage, read> a: array<f32>;
+@group(0) @binding(1) var<storage, read> b: array<f32>;
+@group(0) @binding(2) var<storage, read_write> y: array<f32>;
+@group(0) @binding(3) var<uniform> size: vec4<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x < size.x) { y[g.x] = a[g.x] + b[g.x]; }
+}
+"""

@@ -19,3 +19,18 @@ jobs:
           fail=0
           for f in $(git ls-files '*.almd'); do almide check "$f" > /tmp/out.txt 2>&1 || { echo "::error file=$f::almide check failed"; cat /tmp/out.txt; fail=1; }; done
           exit $fail
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Almide
+        run: |
+          curl -fsSL "https://github.com/almide/almide/releases/download/v0.71.1/almide-linux-x86_64.tar.gz" -o almide.tar.gz
+          mkdir almide-release && tar xzf almide.tar.gz --strip-components=1 -C almide-release && sudo cp almide-release/almide* /usr/local/bin/ && almide --version
+      - name: Test the tokenizer and the sampling
+        run: cd web && almide test src/
+      - name: The published module is the one this source builds
+        run: |
+          cd web && almide build src/main.almd --target wasm --host js -o /tmp/out/bonsai.wasm
+          for f in bonsai.wasm bonsai.js bonsai.d.ts; do cmp "/tmp/out/$f" "../docs/bonsai/$f"; done

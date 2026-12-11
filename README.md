@@ -17,29 +17,37 @@ nanopass AOT-compiled language with Rust and WASM codegen targets — and runs i
 as a browser chat. It's a real-use proof point for the Almide language and a
 rare example of a 1-bit LLM running on pure CPU / pure WASM.
 
-## Where it's at (2026-04-22)
+## Where it's at (2026-12-11)
 
-**Coherent browser chat is live**: https://almide.github.io/bonsai-almide/
+**Talk to it: https://almide.github.io/bonsai-almide/**
 
-- Qwen3 chat template + KV cache streaming + sampling (temperature / top-k /
-  repetition penalty)
-- Stops on `<|im_end|>`
-- Example: `"What is the capital of Japan?"` →
-  `"The capitals of Japan include Tokyo, Kyoto..."`
-- WASM artifact is 32 KB; model is 248 MB (cached in IndexedDB on first run)
+The page runs Bonsai 1.7B on your own GPU through WebGPU. Reading the GGUF
+file, the tokenizer, the order of the GPU work and the sampling are Almide
+([web/src](web/src)), compiled to one 69 KB WebAssembly file. The GPU kernels
+are WGSL text inside the same program. [docs/bonsai/gpu.js](docs/bonsai/gpu.js)
+passes its calls to the browser.
 
 ### Numbers
 
-| Backend | Measured | Reference |
-|---|---|---|
-| native M1 (Almide + NEON + super-intrinsic + KV) | 1.38 s/tok (0.725 tok/s) | — |
-| browser WASM (scalar f64) | 1.5 s/tok (0.67 tok/s) | [webml-community/bonsai-webgpu](https://huggingface.co/spaces/webml-community/bonsai-webgpu) (WebGPU): **51 tok/s** |
-| llama.cpp Metal Q4_K_M | — | 60.9 tok/s |
+Apple M4 Pro, Chrome, "What is the capital of Japan?":
 
-We are **76x slower than the WebGPU reference in the browser** at the time of
-writing. That's the natural place to be for a scalar-f64 CPU path. The plan to
-close the gap (SIMD → activation int8 → WebGPU backend, each a separate arc)
-lives in [docs/PERF_ROADMAP.md](docs/PERF_ROADMAP.md).
+| | First token | After that |
+|---|---|---|
+| April, CPU ([docs/cpu](docs/cpu)) | 21.4 s | 1.5 tokens/s |
+| Now, GPU | 0.16 s | 152 tokens/s |
+
+It drops to about 120 tokens/s after 750 tokens of conversation.
+
+### Building the page
+
+```bash
+cd web
+almide test src/
+almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
+```
+
+Serve `docs/` over HTTP (the model, 248 MB, comes from Hugging Face on the
+first message). The sections below describe the CPU version from April.
 
 ## Model
 
@@ -60,7 +68,7 @@ lives in [docs/PERF_ROADMAP.md](docs/PERF_ROADMAP.md).
 npm install  # pulls @huggingface/transformers for the tokenizer + decode
 
 almide build --fast --target wasm \
-  examples/bonsai_wasm_entry.almd -o docs/bonsai.wasm
+  examples/bonsai_wasm_entry.almd -o docs/cpu/bonsai.wasm
 
 # Greedy (matches path 1 / path 4 in bench_verify_kv)
 node bench/bench_wasm_kv_stream.mjs
@@ -83,16 +91,6 @@ python3 -m http.server -d docs 8000
 # http://localhost:8000
 ```
 Or just use the deployed copy at https://almide.github.io/bonsai-almide/.
-
-## Status
-
-- **Landed**: KV cache streaming, sampling (temperature + top-k + repetition
-  penalty), Qwen3 chat template, EOS-aware streaming UI.
-- **Next (short term)**: WASM SIMD128 Q1_0 kernel, 2-region allocator to drop
-  the bytes-shuttling round-trip, `list.sort` on Float WASM codegen fix.
-  (PERF_ROADMAP axes A and part of D.)
-- **Long term**: LLVM/MLIR backend → WebGPU compute shader auto-lowering.
-  (Axes C, D, E.)
 
 ## Arc documents
 

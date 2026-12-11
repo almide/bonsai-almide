@@ -16,28 +16,37 @@ AOT コンパイル言語、Rust/WASM 2 target) でビルドして、browser 上
 動かす。Almide 言語の実用証明実験台と、1-bit LLM を **pure CPU / pure WASM** で
 動かす珍しいデモを兼ねる。
 
-## 現状 (2026-04-22)
+## 現状 (2026-12-11)
 
-**browser で coherent な chat が動作中**: https://almide.github.io/bonsai-almide/
+**話しかける: https://almide.github.io/bonsai-almide/**
 
-- Qwen3 chat template + KV cache streaming + sampling (temperature / top-k /
-  repetition penalty)
-- `<|im_end|>` で自動停止
-- 例: `"What is the capital of Japan?"` →
-  `"The capitals of Japan include Tokyo, Kyoto..."`
-- WASM バイナリ 32 KB、モデル 248 MB (初回 IndexedDB キャッシュ)
+Bonsai 1.7B が、WebGPU を通して手元の GPU で動きます。GGUF ファイルの読み取り、
+トークナイザ、GPU に渡す処理の順番、サンプリングは Almide で書いてあり
+（[web/src](web/src)）、69 KB の WebAssembly ファイル 1 つになります。GPU の
+カーネルは、同じプログラムの中に WGSL の文字列として入っています。
+[docs/bonsai/gpu.js](docs/bonsai/gpu.js) が、その呼び出しをブラウザに渡します。
 
 ### 性能数値
 
-| Backend | 実測 | 参考 |
-|---|---|---|
-| native M1 (Almide + NEON + super-intrinsic + KV) | 1.38 s/tok (0.725 tok/s) | — |
-| browser WASM (scalar f64) | 1.5 s/tok (0.67 tok/s) | [webml-community/bonsai-webgpu](https://huggingface.co/spaces/webml-community/bonsai-webgpu) (WebGPU): **51 tok/s** |
-| llama.cpp Metal Q4_K_M | — | 60.9 tok/s |
+Apple M4 Pro、Chrome、"What is the capital of Japan?":
 
-現時点で **browser vs reference で 76x ギャップ**。スカラー f64 な CPU path の自然な
-帰結で、SIMD → activation int8 → WebGPU の順で詰めていく計画は
-[docs/PERF_ROADMAP.md](docs/PERF_ROADMAP.md) に整理済み。
+| | 最初のトークン | その後 |
+|---|---|---|
+| 4 月、CPU（[docs/cpu](docs/cpu)） | 21.4 秒 | 1.5 トークン/秒 |
+| いま、GPU | 0.16 秒 | 152 トークン/秒 |
+
+会話が 750 トークンほどになると、約 120 トークン/秒に下がります。
+
+### ページのビルド
+
+```bash
+cd web
+almide test src/
+almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
+```
+
+`docs/` を HTTP で配信します（モデル 248 MB は、最初のメッセージのときに
+Hugging Face から取得します）。以下は 4 月の CPU 版の説明です。
 
 ## モデル
 
@@ -58,7 +67,7 @@ AOT コンパイル言語、Rust/WASM 2 target) でビルドして、browser 上
 npm install  # tokenizer + decode 用 @huggingface/transformers
 
 almide build --fast --target wasm \
-  examples/bonsai_wasm_entry.almd -o docs/bonsai.wasm
+  examples/bonsai_wasm_entry.almd -o docs/cpu/bonsai.wasm
 
 # Greedy (bench_verify_kv の path 1 / path 4 と一致するはず)
 node bench/bench_wasm_kv_stream.mjs
@@ -81,14 +90,6 @@ python3 -m http.server -d docs 8000
 # http://localhost:8000
 ```
 またはデプロイ済の https://almide.github.io/bonsai-almide/。
-
-## Status
-
-- **Landed**: KV cache streaming、sampling (temperature + top-k + repetition
-  penalty)、Qwen3 chat template、EOS 対応の streaming UI
-- **Next (短期)**: WASM SIMD128 Q1_0 kernel、bytes shuttling 撤廃用の 2-region
-  allocator、`list.sort` on Float の WASM codegen 修正 (PERF_ROADMAP 軸 A + D の一部)
-- **Long term**: LLVM/MLIR backend 経由の WebGPU compute shader 自動導出 (軸 C/D/E)
 
 ## Arc ドキュメント
 
