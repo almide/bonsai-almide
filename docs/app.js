@@ -1,6 +1,6 @@
 import { bonsai, boot } from './run.js';
 import { markdown } from './markdown.js';
-import { MODELS, download, held, remove, tooBig, fell } from './models.js';
+import { MODELS, download, held, remove, tooBig, fell, fellAt } from './models.js';
 import { t, onLang } from './lang.js';
 
 const $ = id => document.getElementById(id);
@@ -212,7 +212,8 @@ function notice() {
   const other = chosen && chosen !== fell ? MODELS.find(m => m.name === chosen).title : MODELS.find(m => !tooBig(m.name))?.title;
   let p = $('fell');
   if (!p) { p = el('p', 'warn'); p.id = 'fell'; $('models').before(p); }
-  p.textContent = t('fell', title, other);
+  const [key, ...args] = fellAt?.where ?? [];
+  p.textContent = [t('fell', title, other), key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', fellAt?.limits ? t('gpuLimits', fellAt.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
 }
 
 function starters() {

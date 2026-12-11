@@ -6,13 +6,17 @@ export const MODELS = [
 const CACHE = 'bonsai-2';
 const BOOTING = 'bonsai-booting';
 const TOO_BIG = 'bonsai-too-big';
+const STEP = 'bonsai-step';
+const LIMITS = 'bonsai-limits';
 const local = {
   get: key => { try { return localStorage.getItem(key); } catch { return null; } },
   set: (key, value) => { try { localStorage.setItem(key, value); } catch {} },
 };
 const list = () => { try { const kept = JSON.parse(local.get(TOO_BIG)); return Array.isArray(kept) ? kept : []; } catch { return []; } };
 export const tooBig = name => list().includes(name);
-export const starting = name => local.set(BOOTING, name);
+export const starting = name => { local.set(BOOTING, name); local.set(STEP, ''); };
+export const step = (...where) => local.set(STEP, JSON.stringify(where));
+export const limits = text => local.set(LIMITS, text);
 export function started(name) {
   local.set(BOOTING, '');
   if (tooBig(name)) local.set(TOO_BIG, JSON.stringify(list().filter(n => n !== name)));
@@ -23,6 +27,10 @@ export const fell = (() => {
   if (!MODELS.some(m => m.name === name)) return null;
   local.set(TOO_BIG, JSON.stringify([...new Set([...list(), name])]));
   return name;
+})();
+export const fellAt = (() => {
+  if (!fell) return null;
+  try { return { where: JSON.parse(local.get(STEP)), limits: local.get(LIMITS) }; } catch { return { where: null, limits: local.get(LIMITS) }; }
 })();
 const PIECE = 64 << 20;
 const inMemory = new Map();

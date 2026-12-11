@@ -1,5 +1,5 @@
 import { bonsai, boot } from './run.js';
-import { MODELS, download, held, tooBig, fell } from './models.js';
+import { MODELS, download, held, tooBig, fell, fellAt } from './models.js';
 import { t, onLang } from './lang.js';
 
 const MODEL = MODELS.find(m => m.name === (tooBig('4B') ? '2B' : '4B'));
@@ -292,6 +292,16 @@ $('theme').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
+function notice() {
+  if (!fell) return;
+  const title = MODELS.find(m => m.name === fell).title;
+  const other = MODEL.name !== fell ? MODEL.title : null;
+  const [key, ...args] = fellAt?.where ?? [];
+  let p = $('fell');
+  if (!p) { p = el('p', 'warn'); p.id = 'fell'; $('models').before(p); }
+  p.textContent = [t('fell', title, other), key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', fellAt?.limits ? t('gpuLimits', fellAt.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
+}
+
 function caution() {
   if (MODEL.name === '4B') return;
   const p = document.querySelector('.measured');
@@ -301,6 +311,7 @@ function caution() {
 }
 
 onLang(() => {
+  notice();
   examples();
   if (example !== null && !shown && !busy) fill(example);
   drawModel();
@@ -310,6 +321,7 @@ onLang(() => {
 });
 
 caution();
+notice();
 examples();
 fill(0);
 draw();
