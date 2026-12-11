@@ -31,10 +31,10 @@
   <button type="button" class="theme" data-theme aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
 </header>
 <main>
-  <section class="talk">
+  <section class="talk" aria-label="Conversation">
     <div class="hello" id="hello">
-      <h1>A language model that runs inside this page</h1>
-      <p>Bonsai has 1.7 billion weights, stored at about one bit each. It runs on your own GPU, so nothing you type leaves your machine. The program is written in Almide.</p>
+      <h1>What shall we talk about?</h1>
+      <p>Bonsai runs on your own GPU, so nothing you type leaves your machine.</p>
       <ul class="starters" id="starters">
         <li><button type="button">Why is the sky blue?</button></li>
         <li><button type="button">Write a haiku about a small tree.</button></li>
@@ -51,6 +51,7 @@
       <div class="under">
         <p id="status">The first message downloads the model: 248 MB, kept in this browser afterwards.</p>
         <button type="button" class="quiet" id="clear" hidden>New conversation</button>
+        <a class="quiet" href="https://github.com/almide/bonsai-almide">How it works</a>
         <details class="settings"><summary>Settings</summary>
           <div>
             <label>Instructions<input id="system" value="You are a helpful assistant."></label>
@@ -62,49 +63,6 @@
         </details>
       </div>
     </div>
-  </section>
-  <section class="made">
-    <h2>What runs when you press Send</h2>
-    <ol class="steps">
-      <li><h3>Read the model file</h3><p>The weights, the vocabulary and the shape of the network, straight out of the GGUF file.</p></li>
-      <li><h3>Cut the text into tokens</h3><p>151,936 of them, with the merge rules stored in the same file.</p></li>
-      <li><h3>Tell the GPU what to do</h3><p>Nine small GPU programs, run 648 times for every token.</p></li>
-      <li><h3>Choose the next token</h3><p>Forty candidates, weighed by their scores, and one of them drawn.</p></li>
-    </ol>
-    <p class="note">All four steps are Almide, compiled to one <b>69 KB</b> WebAssembly file. The GPU programs are text inside it, written in WGSL, the language GPUs take in a browser. A small JavaScript file passes its calls on to the GPU.</p>
-    <div class="code"><pre><i>fn</i> forward(e: Engine, token: Int, at: Int) -&gt; Unit = {
-  gpu_set(e.step, token, at)
-  <i>for</i> o <i>in</i> e.ops { run(o) }
-  gpu_submit()
-}
-
-<i>fn</i> layer(e: Engine, n: Int) -&gt; Result[List[Op], String] = {
-  …
-    norm(e, e.h, g(<s>"attn"</s>)!, e.x, s.width, 1),
-    table(e, e.x, s.width, e.small),
-    multiply(e, w(<s>"attn_q"</s>)!, e.small, e.q0),
-    multiply(e, w(<s>"attn_k"</s>)!, e.small, e.k0),
-    multiply(e, w(<s>"attn_v"</s>)!, e.small, e.v),
-    norm(e, e.q0, g(<s>"attn_q"</s>)!, e.q, s.dim, s.heads),
-    norm(e, e.k0, g(<s>"attn_k"</s>)!, e.k, s.dim, s.shared),
-    op(e.sh.turn, [e.q, turned, e.step], s.heads),
-    op(e.sh.turn, [e.k, turned, e.step], s.shared),
-    op(e.sh.keep, [e.k, keys, kept, e.step], groups(shared / 4)),
-    op(e.sh.keep, [e.v, values, kept, e.step], groups(shared / 4)),
-    op(e.sh.attend, [e.q, keys, values, e.a, gpu_numbers(s.dim, s.heads, s.shared), e.step], s.heads),
-    table(e, e.a, s.heads * s.dim, e.small),
-    …</pre></div>
-    <h2>From 1.5 tokens a second to 150</h2>
-    <p class="lead">The first version of this page, from April, did its arithmetic on the CPU. Both were measured on one machine, an Apple M4 Pro in Chrome, asking for the capital of Japan.</p>
-    <table>
-      <thead><tr><th></th><th>First token</th><th>After that</th></tr></thead>
-      <tbody>
-        <tr><th>April, on the CPU</th><td>21.4 s</td><td>1.5 tokens/s</td></tr>
-        <tr><th>Now, on the GPU</th><td><b>0.16 s</b></td><td><b>152 tokens/s</b></td></tr>
-      </tbody>
-    </table>
-    <p class="note">Speed depends on your GPU and drops a little as the conversation grows. This is a small model: it makes mistakes, and it is much better at English than at other languages. <a href="cpu/">The CPU version is still here</a>, for browsers without WebGPU.</p>
-    <p class="links"><a href="https://github.com/almide/bonsai-almide/tree/main/web/src">Read the program</a><a href="https://huggingface.co/prism-ml/Bonsai-1.7B-gguf">The model, by PrismML</a></p>
   </section>
 </main>
 <script type="module" src="app.js"></script>
