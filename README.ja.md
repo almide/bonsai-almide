@@ -21,11 +21,16 @@ AOT コンパイル言語、Rust/WASM 2 target) でビルドして、browser 上
 **話しかける: https://almide.github.io/bonsai-almide/**
 
 [Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) の 4B
-（スマホでは 2B、設定でも選べます）が、WebGPU を通して手元の GPU で動きます。
+か 2B（ページで選んでダウンロードします）が、WebGPU を通して手元の GPU で動きます。
 GGUF ファイルの読み取り、トークナイザ、GPU に渡す処理の順番、サンプリングは
-Almide で書いてあり（[web/src](web/src)）、84 KB の WebAssembly ファイル 1 つに
+Almide で書いてあり（[web/src](web/src)）、91 KB の WebAssembly ファイル 1 つに
 なります。GPU のカーネルは、同じプログラムの中に WGSL の文字列として入っています。
 [docs/bonsai/gpu.js](docs/bonsai/gpu.js) が、その呼び出しをブラウザに渡します。
+
+**選ばせる: https://almide.github.io/bonsai-almide/decide/** では、事実と質問と最大 16 個の
+選択肢を Bonsai 4B に渡します。モデルは 1 回だけ読み、選択肢の記号の点数から、選択肢ごとの
+確率を返します（[web/src/decide.almd](web/src/decide.almd)）。文章を作らないので、同じ入力なら
+同じコンピュータで同じ数値になります。確率はモデルが出したままで、補正はしていません。
 
 ### 性能数値
 

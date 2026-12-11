@@ -45,3 +45,5 @@ export function logits_size(): number;
 export function forget(): void;
 export function ask(system: string, text: string, longest: number): number;
 export function next(scores: Uint8Array, heat: number, keep: number, share: number, held_back: number, roll: number): Uint8Array;
+export function choose(evidence: string, criterion: string, options: Array<string>): Array<number>;
+export function weigh(scores: Uint8Array, letters: Array<number>): Array<number>;

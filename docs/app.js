@@ -1,14 +1,10 @@
-import { openGpu } from './bonsai/gpu.js';
-import * as bonsai from './bonsai/bonsai.js';
+import { bonsai, boot } from './run.js';
 import { markdown } from './markdown.js';
-import { MODELS, download, held, reader, remove } from './models.js';
+import { MODELS, download, held, remove } from './models.js';
 
-
-const HEAD = 16 << 20;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const status = text => { $('status').textContent = text; };
-let gpu = null;
 let ready = null;
 let chosen = null;
 let loading = null;
@@ -22,30 +18,7 @@ function progress(text, part) {
   if (part === undefined) $('load-bar').removeAttribute('value'); else $('load-bar').value = part;
 }
 
-async function start(name) {
-  gpu?.device.destroy();
-  gpu = await openGpu();
-  if (!gpu) throw new Error('nogpu');
-  gpu.device.lost.then(info => { if (info.reason !== 'destroyed') { ready = null; status('The GPU stopped. Send your message again to restart it.'); } });
-  const read = await reader(name);
-  progress('Moving the model to your GPU', 0);
-  const module = await (await fetch(new URL('./bonsai/bonsai.wasm', import.meta.url))).arrayBuffer();
-  await bonsai.init(module, { js: gpu.js });
-  const head = await read(0, HEAD);
-  const [from, size] = bonsai.words(head);
-  gpu.use({ at: 0, bytes: head }, { at: from, bytes: await read(from, size) });
-  const layers = bonsai.open();
-  for (let n = 0; n <= layers; n++) {
-    const [at, length] = bonsai.span(n);
-    gpu.use({ at, bytes: await read(at, length) });
-    bonsai.load(n);
-    progress('Moving the model to your GPU', n / layers);
-    await gpu.device.queue.onSubmittedWorkDone();
-  }
-  gpu.use();
-  progress(null);
-  return { name, scores: bonsai.logits(), size: bonsai.logits_size() };
-}
+const start = name => boot(name, progress, () => { ready = null; status('The GPU stopped. Send your message again to restart it.'); });
 
 const near = () => innerHeight + scrollY > $('form').closest('.talk').offsetTop + $('form').closest('.talk').offsetHeight - 160;
 const follow = () => { const talk = document.querySelector('.talk'); scrollTo({ top: talk.offsetTop + talk.offsetHeight - innerHeight }); };
@@ -70,7 +43,7 @@ async function send(text) {
     const asked = performance.now();
     status('Reading your message');
     bonsai.ask($('system').value, text, longest);
-    let scores = await gpu.read(model.scores, model.size);
+    let scores = await model.read();
     const first = performance.now();
     let said = '';
     let count = 0;
@@ -83,7 +56,7 @@ async function send(text) {
       body.replaceChildren(...markdown(said));
       if (stay) follow();
       status(`${(count / (performance.now() - first) * 1000).toFixed(0)} tokens per second`);
-      scores = await gpu.read(model.scores, model.size);
+      scores = await model.read();
     }
     const speed = el('p', 'speed');
     speed.append(el('b', '', `${(count / (performance.now() - first) * 1000).toFixed(0)} tokens/s`), `, first one after ${((first - asked) / 1000).toFixed(2)} s`);

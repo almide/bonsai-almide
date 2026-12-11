@@ -20,10 +20,15 @@
 **试一试: https://almide.github.io/bonsai-almide/**
 
 [Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) 4B
-（手机上为 2B，也可在设置中选择）通过 WebGPU 在你自己的 GPU 上运行。读取 GGUF
+或 2B（在页面上选择并下载）通过 WebGPU 在你自己的 GPU 上运行。读取 GGUF
 文件、分词器、GPU 工作的顺序和采样都用 Almide 编写（[web/src](web/src)），编译成
-一个 84 KB 的 WebAssembly 文件。GPU 内核是同一个程序里的 WGSL 文本。
+一个 91 KB 的 WebAssembly 文件。GPU 内核是同一个程序里的 WGSL 文本。
 [docs/bonsai/gpu.js](docs/bonsai/gpu.js) 把调用转交给浏览器。
+
+**让它来选: https://almide.github.io/bonsai-almide/decide/** 把事实、问题和最多 16 个选项
+交给 Bonsai 4B。模型只读一遍，根据选项字母的分数给出每个选项的概率
+（[web/src/decide.almd](web/src/decide.almd)）。它不生成文字，所以同样的输入在同一台电脑上
+得到同样的数值。概率是模型自己给出的，没有经过校准。
 
 ### 性能数据
 

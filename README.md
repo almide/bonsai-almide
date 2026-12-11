@@ -22,11 +22,18 @@ rare example of a 1-bit LLM running on pure CPU / pure WASM.
 **Talk to it: https://almide.github.io/bonsai-almide/**
 
 The page runs [Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf)
-(4B, or 2B on phones and by choice) on your own GPU through WebGPU. Reading
+(4B or 2B, chosen and downloaded on the page) on your own GPU through WebGPU. Reading
 the GGUF file, the tokenizer, the order of the GPU work and the sampling are
-Almide ([web/src](web/src)), compiled to one 84 KB WebAssembly file. The GPU
+Almide ([web/src](web/src)), compiled to one 91 KB WebAssembly file. The GPU
 kernels are WGSL text inside the same program.
 [docs/bonsai/gpu.js](docs/bonsai/gpu.js) passes its calls to the browser.
+
+**Let it decide: https://almide.github.io/bonsai-almide/decide/** gives Bonsai 4B
+some facts, a question and up to 16 options. It reads them once and returns a
+probability for each option, from the scores of the option letters
+([web/src/decide.almd](web/src/decide.almd)); no text is generated, so the same
+input gives the same numbers on the same computer. The probabilities are the
+model's own, not calibrated.
 
 ### Numbers
 
