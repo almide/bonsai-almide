@@ -177,6 +177,50 @@ summary::-webkit-details-marker { display: none; }
 .bars .bar { grid-column: 1 / -1; height: 10px; border-radius: 5px; background: linear-gradient(to right, var(--flood-ink) calc(var(--share) * 100%), var(--flood-2) 0); }
 .bars li:not(.best) .bar { background: linear-gradient(to right, var(--flood-muted) calc(var(--share) * 100%), var(--flood-2) 0); }
 .answer .speed { margin-top: 16px; color: var(--flood-muted); font-size: 15px; }
-.answer .unsure { margin-top: 10px; font-size: 15px; color: var(--code-bad); }
 .answer .speed b { color: var(--flood-ink); }
+.traits { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; max-width: 52em; margin-top: 26px; padding: 0; list-style: none; }
+.traits li { display: grid; align-content: start; gap: 6px; padding: 16px 18px; border: 1px solid var(--flood-line); border-radius: 10px; }
+.traits b { font-size: 17px; font-weight: 600; }
+.traits span { color: var(--flood-muted); font-size: 15px; line-height: 1.5; }
+.decide .intro .measured { font-size: 15px; }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
+#ask .rule { display: block; font-size: 15px; font-weight: 400; color: var(--flood-muted); }
+.rule select { min-height: 40px; margin: 0 4px; padding: 4px 10px; border: 1px solid var(--flood-line); border-radius: 6px; background: var(--flood-2); color: var(--flood-ink); font: 600 16px var(--sans); }
+.answer { display: grid; gap: 20px; }
+.verdict { display: grid; gap: 4px; padding: 20px 22px; border: 1px solid var(--flood-line); border-left-width: 6px; border-radius: 10px; background: var(--flood-2); }
+.verdict.own { border-left-color: var(--code-good); }
+.verdict.ask { border-left-color: var(--code-bad); }
+.verdict .what { font-size: 14px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.verdict.own .what { color: var(--code-good); }
+.verdict.ask .what { color: var(--code-bad); }
+.verdict b { font-size: clamp(24px, 3.4vw, 32px); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.verdict .sure { color: var(--flood-muted); font-size: 16px; font-variant-numeric: tabular-nums; }
+.proof { display: grid; gap: 8px; padding: 0; list-style: none; font-size: 15px; }
+.proof li { display: grid; grid-template-columns: 15em 1fr; gap: 2px 16px; padding-left: 26px; position: relative; color: var(--flood-muted); }
+.proof li::before { content: "·"; position: absolute; left: 6px; color: var(--flood-muted); }
+.proof li.held::before { content: "✓"; left: 4px; color: var(--code-good); }
+.proof li.broke::before { content: "✗"; left: 4px; color: var(--code-bad); }
+.proof b { color: var(--flood-ink); font-weight: 600; }
+.proof li:last-child span { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .proof li { grid-template-columns: 1fr; } }
+.record { display: grid; gap: 10px; margin-top: 10px; }
+.record h3 { font-size: 22px; font-weight: 600; }
+.record > p { color: var(--flood-muted); font-size: 15px; }
+.record .scroll { overflow-x: auto; }
+.record table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.record th { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--flood-line); color: var(--flood-muted); font-weight: 600; text-align: left; white-space: nowrap; }
+.record td { padding: 10px 10px 4px 0; vertical-align: top; }
+.record td.asked { min-width: 12em; }
+.record td .quiet { min-height: 0; padding: 0; line-height: inherit; }
+@media (max-width: 560px) { .traits { grid-template-columns: 1fr; } }
+.record td.when, .record td.num, .record td.own, .record td.ask { white-space: nowrap; }
+.record td.num { font-variant-numeric: tabular-nums; }
+.record td.own { color: var(--code-good); }
+.record td.ask { color: var(--code-bad); }
+.record td.print { font-family: var(--mono); font-size: 13px; color: var(--flood-muted); }
+.record tr.check td { padding: 0 0 8px; border-bottom: 1px solid var(--flood-line); font-size: 14px; }
+.record tr.check td.held { color: var(--code-good); }
+.record tr.check td.held::before { content: "✓ "; }
+.record tr.check td.broke { color: var(--code-bad); }
+.record .tools { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 15px; }
 .decide .under { margin-top: auto; padding-block: 18px; }

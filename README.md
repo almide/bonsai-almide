@@ -35,6 +35,11 @@ probability for each option, from the scores of the option letters
 input gives the same numbers on the same computer. The probabilities are the
 model's own, not calibrated.
 
+The page shows what this kind of model is good for: each decision is read three
+times to show the result is identical to the last bit, compared with a threshold
+you set (above it the model decides, below it a person does), and kept in a
+record with fingerprints of its input and result that you can replay later.
+
 How often it is right, measured on 300 items each from three public test sets
 (AG News topics, SST-2 sentiment, BoolQ yes/no questions):
 
