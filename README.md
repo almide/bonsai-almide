@@ -35,6 +35,18 @@ probability for each option, from the scores of the option letters
 input gives the same numbers on the same computer. The probabilities are the
 model's own, not calibrated.
 
+How often it is right, measured on 300 items each from three public test sets
+(AG News topics, SST-2 sentiment, BoolQ yes/no questions):
+
+| Set | Right | Items it gave 90 % or more | Right among those | Right below 90 % |
+|---|---:|---:|---:|---:|
+| AG News (4 options) | 86.0 % | 84 % | 91.7 % | 56.2 % |
+| SST-2 (2 options) | 90.7 % | 84 % | 95.2 % | 67.3 % |
+| BoolQ (2 options) | 82.0 % | 81 % | 88.4 % | 55.2 % |
+
+Below 90 % it is right only about 6 times in 10, so hand those to a person.
+Bonsai 2B was 71–77 % right and too sure of itself, so the page uses only 4B.
+
 ### Numbers
 
 Apple M4 Pro, Chrome, short questions:

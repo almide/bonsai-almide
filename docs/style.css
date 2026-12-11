@@ -177,5 +177,6 @@ summary::-webkit-details-marker { display: none; }
 .bars .bar { grid-column: 1 / -1; height: 10px; border-radius: 5px; background: linear-gradient(to right, var(--flood-ink) calc(var(--share) * 100%), var(--flood-2) 0); }
 .bars li:not(.best) .bar { background: linear-gradient(to right, var(--flood-muted) calc(var(--share) * 100%), var(--flood-2) 0); }
 .answer .speed { margin-top: 16px; color: var(--flood-muted); font-size: 15px; }
+.answer .unsure { margin-top: 10px; font-size: 15px; color: var(--code-bad); }
 .answer .speed b { color: var(--flood-ink); }
 .decide .under { margin-top: auto; padding-block: 18px; }

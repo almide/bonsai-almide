@@ -135,6 +135,7 @@ async function decide() {
     const note = el('p', 'speed');
     note.append(el('b', '', options[best]), `, read in ${(took / 1000).toFixed(2)} s`);
     $('answer').append(list, note);
+    if (shares[best] < 0.9) $('answer').append(el('p', 'unsure', 'Under 90 %: on public test sets Bonsai 4B was right only about 6 times in 10 at this level. Have a person check it.'));
     status('Read on your GPU. Nothing you type leaves this page.');
   } catch (error) {
     progress(null);
