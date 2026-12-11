@@ -1,5 +1,6 @@
 import { openGpu } from './bonsai/gpu.js';
 import * as bonsai from './bonsai/bonsai.js';
+import { markdown } from './markdown.js';
 
 const MODELS = { '4B': 1212103520, '2B': 546689504 };
 const address = name => `https://huggingface.co/prism-ml/Ternary-Bonsai-2-${name}-gguf/resolve/main/Ternary-Bonsai-2-${name}-Q2_0.gguf`;
@@ -114,23 +115,6 @@ async function start(name) {
   return { name, scores: bonsai.logits(), size: bonsai.logits_size() };
 }
 
-function inline(into, text) {
-  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
-    if (part.startsWith('`') && part.length > 2) into.append(el('code', '', part.slice(1, -1)));
-    else if (part.startsWith('**') && part.length > 4) into.append(el('b', '', part.slice(2, -2)));
-    else into.append(part);
-  }
-}
-
-function render(into, text) {
-  const out = document.createDocumentFragment();
-  text.split(/^```.*\n?/m).forEach((part, i) => {
-    if (i % 2) { const pre = el('pre'); pre.textContent = part.trimEnd(); out.append(pre); return; }
-    for (const block of part.trim().split(/\n{2,}/)) if (block) { const p = el('p'); inline(p, block); out.append(p); }
-  });
-  into.replaceChildren(out);
-}
-
 const near = () => innerHeight + scrollY > $('form').closest('.talk').offsetTop + $('form').closest('.talk').offsetHeight - 160;
 const follow = () => { const talk = document.querySelector('.talk'); scrollTo({ top: talk.offsetTop + talk.offsetHeight - innerHeight }); };
 
@@ -166,7 +150,7 @@ async function send(text) {
       said += decoder.decode(bytes, { stream: true });
       count += 1;
       const stay = near();
-      render(body, said);
+      body.replaceChildren(...markdown(said));
       if (stay) follow();
       status(`${(count / (performance.now() - first) * 1000).toFixed(0)} tokens per second`);
       scores = await gpu.read(model.scores, model.size);

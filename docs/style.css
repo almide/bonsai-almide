@@ -71,10 +71,32 @@ header h1 { font-size: 20px; font-weight: 600; letter-spacing: -.03em; }
 .talking .hello { display: none; }
 .you { justify-self: end; max-width: 85%; padding: 10px 16px; border-radius: 10px; background: var(--flood-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bonsai { min-width: 0; overflow-wrap: anywhere; }
-.bonsai p { white-space: pre-wrap; }
-.bonsai p + p, .bonsai pre + p, .bonsai p + pre { margin-top: 14px; }
+.bonsai > div > * + *, .bonsai blockquote > * + *, .bonsai li > * + :is(p, pre, blockquote, .table) { margin-top: 14px; }
+.bonsai :is(h3, h4, h5, h6) { font-weight: 600; line-height: 1.35; letter-spacing: -.015em; text-wrap: balance; }
+.bonsai h3 { font-size: 23px; }
+.bonsai h4 { font-size: 20px; }
+.bonsai :is(h5, h6) { font-size: 17px; }
+.bonsai > div > * + :is(h3, h4, h5, h6) { margin-top: 26px; }
+.bonsai > div > :is(h3, h4, h5, h6) + * { margin-top: 10px; }
+.bonsai :is(ul, ol) { padding-left: 1.5em; }
+.bonsai li + li { margin-top: 5px; }
+.bonsai li > :is(ul, ol) { margin-top: 5px; }
+.bonsai li::marker { color: var(--flood-muted); }
+.bonsai .task { list-style: none; margin-left: -1.5em; }
+.bonsai .task input { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: -2px; accent-color: var(--flood-ink); }
+.bonsai strong { font-weight: 650; }
+.bonsai a { color: inherit; text-underline-offset: 3px; }
+.bonsai blockquote { padding: 2px 0 2px 16px; border-left: 2px solid var(--flood-line); color: var(--flood-muted); }
+.bonsai hr { height: 0; border: 0; border-top: 1px solid var(--flood-line); margin-block: 24px; }
 .bonsai pre { overflow-x: auto; padding: 14px 18px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 400 14px/1.65 var(--mono); }
+.bonsai pre[data-language]::before { content: attr(data-language); display: block; margin-bottom: 6px; font: 500 13px/1.4 var(--sans); opacity: .7; }
 .bonsai code { font: 450 .92em var(--mono); }
+.bonsai :not(pre) > code { padding: .12em .36em; border-radius: 4px; background: var(--flood-2); }
+.bonsai pre code { font: inherit; }
+.bonsai .table { overflow-x: auto; }
+.bonsai table { border-collapse: collapse; font-size: 16px; line-height: 1.5; }
+.bonsai :is(th, td) { padding: 8px 18px 8px 0; border-bottom: 1px solid var(--flood-line); text-align: left; vertical-align: top; }
+.bonsai th { font-weight: 600; }
 .bonsai .speed { margin-top: 12px; color: var(--flood-muted); font-size: 15px; font-variant-numeric: tabular-nums; }
 .bonsai .speed b { color: var(--flood-ink); font-weight: 600; }
 .bonsai.wait::after { content: ""; display: inline-block; width: .55em; height: 1.1em; background: var(--flood-ink); vertical-align: -.2em; animation: blink 1s steps(2) infinite; }
