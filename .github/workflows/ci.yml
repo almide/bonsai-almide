@@ -34,7 +34,7 @@ jobs:
         run: cd check && almide check src/main.almd
       - name: The published module is the one this source builds
         run: |
-          cd web && almide build src/main.almd --target wasm --host js -o /tmp/out/bonsai.wasm
+          mkdir -p /tmp/out && cd web && almide build src/main.almd --target wasm --host js -o /tmp/out/bonsai.wasm
           for f in bonsai.wasm bonsai.js bonsai.d.ts; do cmp "/tmp/out/$f" "../docs/bonsai/$f"; done
       - name: The pages load the module under its own hash, so a stale copy is never mixed in
         run: |
