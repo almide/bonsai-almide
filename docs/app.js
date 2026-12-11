@@ -1,17 +1,17 @@
 import { openGpu } from './bonsai/gpu.js';
 import * as bonsai from './bonsai/bonsai.js';
 import { markdown } from './markdown.js';
+import { MODELS, download, held, reader, remove } from './models.js';
 
-const MODELS = { '4B': 1212103520, '2B': 546689504 };
-const address = name => `https://huggingface.co/prism-ml/Ternary-Bonsai-2-${name}-gguf/resolve/main/Ternary-Bonsai-2-${name}-Q2_0.gguf`;
-const CACHE = 'bonsai-2';
+
 const HEAD = 16 << 20;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const status = text => { $('status').textContent = text; };
 let gpu = null;
 let ready = null;
-let loaded = '';
+let chosen = null;
+let loading = null;
 let busy = false;
 let stopped = false;
 
@@ -22,80 +22,12 @@ function progress(text, part) {
   if (part === undefined) $('load-bar').removeAttribute('value'); else $('load-bar').value = part;
 }
 
-const store = () => Promise.resolve(globalThis.caches?.open(CACHE)).catch(() => null);
-
-const PIECE = 64 << 20;
-
-async function download(name, keep) {
-  const response = await fetch(address(name));
-  if (!response.ok) throw new Error(`The model could not be downloaded (HTTP ${response.status}).`);
-  const total = MODELS[name];
-  let at = 0;
-  const counted = response.body.pipeThrough(new TransformStream({
-    transform(bytes, out) {
-      at += bytes.length;
-      progress(`Downloading the model: ${Math.round(at / 1e6)} of ${Math.round(total / 1e6)} MB`, at / total);
-      out.enqueue(bytes);
-    },
-    flush() { if (at !== total) throw new Error('The download stopped before the end. Send your message again to retry.'); },
-  }));
-  return keep(counted, total);
-}
-
-async function fetchModel(name) {
-  const cache = await store();
-  const saved = async () => (await cache?.match(address(name)))?.blob();
-  let file = await saved().catch(() => null);
-  if (file && file.size !== MODELS[name]) file = null;
-  if (!file && cache) {
-    const room = await navigator.storage?.estimate?.().catch(() => null);
-    if (!room || room.quota - room.usage > MODELS[name] * 1.1) {
-      let refused = false;
-      await download(name, (body, total) => cache.put(address(name), new Response(body, { headers: { 'content-length': String(total) } })).catch(error => {
-        refused = true;
-        if (body.locked === false || /Cache/.test(error.message)) return;
-        throw error;
-      }));
-      file = refused ? null : await saved().catch(() => null);
-    }
-  }
-  if (file) return async (at, size) => new Uint8Array(await file.slice(at, at + size).arrayBuffer());
-  const pieces = [];
-  await download(name, async (body, total) => {
-    let at = 0;
-    for (let rest = total; rest > 0; rest -= PIECE) pieces.push(new Uint8Array(Math.min(PIECE, rest)));
-    const reader = body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      for (let from = 0; from < value.length;) {
-        const piece = pieces[Math.floor(at / PIECE)];
-        const take = Math.min(value.length - from, PIECE - at % PIECE);
-        piece.set(value.subarray(from, from + take), at % PIECE);
-        from += take;
-        at += take;
-      }
-    }
-  });
-  return async (at, size) => {
-    const out = new Uint8Array(size);
-    for (let n = 0; n < size;) {
-      const piece = pieces[Math.floor((at + n) / PIECE)];
-      const from = (at + n) % PIECE;
-      const take = Math.min(size - n, piece.length - from);
-      out.set(piece.subarray(from, from + take), n);
-      n += take;
-    }
-    return out;
-  };
-}
-
 async function start(name) {
   gpu?.device.destroy();
   gpu = await openGpu();
   if (!gpu) throw new Error('nogpu');
-  gpu.device.lost.then(info => { if (info.reason !== 'destroyed') { ready = null; status('The GPU stopped. Send again to reload the model.'); } });
-  const read = await fetchModel(name);
+  gpu.device.lost.then(info => { if (info.reason !== 'destroyed') { ready = null; status('The GPU stopped. Send your message again to restart it.'); } });
+  const read = await reader(name);
   progress('Moving the model to your GPU', 0);
   const module = await (await fetch(new URL('./bonsai/bonsai.wasm', import.meta.url))).arrayBuffer();
   await bonsai.init(module, { js: gpu.js });
@@ -130,9 +62,7 @@ async function send(text) {
   $('send').textContent = 'Stop';
   follow();
   try {
-    const name = $('model').value;
-    if (loaded !== name) { ready = null; loaded = name; }
-    ready ??= start(name);
+    ready ??= start(chosen);
     const model = await ready;
     const longest = Number($('longest').value) || 1024;
     const heat = Number($('heat').value) || 0;
@@ -182,18 +112,19 @@ $('form').addEventListener('submit', e => {
   e.preventDefault();
   if (busy) { stopped = true; return; }
   const text = $('text').value.trim();
-  if (!text) return;
+  if (!text || !chosen) return;
   $('text').value = '';
   send(text);
 });
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) $('form').requestSubmit(); } });
-$('starters').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy) send(b.textContent); });
+$('starters').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy && chosen) send(b.textContent); });
 $('clear').addEventListener('click', () => {
   if (busy) return;
   bonsai.forget();
   $('log').replaceChildren();
   $('clear').hidden = true;
   document.body.classList.remove('talking');
+  draw();
   $('text').focus();
 });
 $('theme').addEventListener('click', () => {
@@ -202,13 +133,101 @@ $('theme').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
-async function greet() {
-  if (busy || ready) return;
-  const name = $('model').value;
-  const held = await (await store())?.match(address(name)).catch(() => null);
-  status(held ? 'The model is already in this browser. It starts with your first message.' : `Your first message downloads the model: ${(MODELS[name] / 1e9).toFixed(1)} GB, kept in this browser afterwards.`);
+const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+const remember = name => { try { localStorage.setItem('bonsai-model', name); } catch {} };
+const remembered = () => { try { return localStorage.getItem('bonsai-model'); } catch { return null; } };
+
+function choose(name) {
+  if (chosen !== name) ready = null;
+  chosen = name;
+  if (name) remember(name);
+  $('text').disabled = $('send').disabled = !name;
+  $('text').placeholder = name ? 'Ask Bonsai something' : 'Download a model to start';
+  $('starters').hidden = !name;
+  status(name ? `${MODELS.find(m => m.name === name).title} is in this browser. Nothing you type leaves this page.` : '');
 }
-$('model').addEventListener('change', () => { if (!busy) { ready = null; loaded = ''; $('log').replaceChildren(); document.body.classList.remove('talking'); $('clear').hidden = true; greet(); } });
-if (navigator.gpu && matchMedia('(pointer: coarse)').matches) $('model').value = '2B';
-globalThis.caches?.delete('bonsai-1').catch(() => {});
-greet();
+
+async function get(model) {
+  const stop = new AbortController();
+  loading = { name: model.name, stop, part: 0 };
+  await draw();
+  try {
+    await download(model.name, (at, total) => {
+      const part = Math.floor(at / total * 100);
+      if (!loading || part === loading.part) return;
+      loading.part = part;
+      const row = $('models').querySelector(`[data-model="${model.name}"]`);
+      row.querySelector('progress').value = at / total;
+      row.querySelector('.state').textContent = `${size(at)} of ${size(total)}`;
+    }, stop.signal);
+    if (!busy) choose(model.name);
+  } catch (error) {
+    if (!stop.signal.aborted) status(error.message);
+  } finally {
+    loading = null;
+    await draw();
+    if (chosen === model.name) $('text').focus();
+  }
+}
+
+const button = (text, label, act) => { const b = el('button', '', text); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', act); return b; };
+
+async function draw() {
+  const here = new Set();
+  for (const m of MODELS) if (await held(m.name)) here.add(m.name);
+  $('models').replaceChildren(...MODELS.map(m => {
+    const row = el('li', m.name === chosen ? 'chosen' : '');
+    row.dataset.model = m.name;
+    const pick = el('label');
+    const radio = el('input');
+    Object.assign(radio, { type: 'radio', name: 'model', value: m.name, checked: m.name === chosen, disabled: !here.has(m.name) });
+    radio.addEventListener('change', () => { if (!busy) { choose(m.name); draw(); } });
+    const words = el('span');
+    words.append(el('b', '', m.title), el('span', '', m.about));
+    pick.append(radio, words);
+    row.append(pick);
+    const side = el('div', 'side');
+    if (loading?.name === m.name) {
+      const bar = el('progress');
+      bar.max = 1;
+      bar.value = loading.part / 100;
+      bar.setAttribute('aria-label', `Downloading ${m.title}`);
+      row.append(bar);
+      side.append(el('span', 'state', `${size(m.size * loading.part / 100)} of ${size(m.size)}`), button('Cancel', `Cancel downloading ${m.title}`, () => loading?.stop.abort()));
+    } else if (here.has(m.name)) {
+      side.append(el('span', 'state', `${size(m.size)}, downloaded`), button('Remove', `Remove ${m.title} from this browser`, async () => {
+        if (busy) return;
+        await remove(m.name);
+        if (chosen === m.name) choose(MODELS.find(o => o.name !== m.name && here.has(o.name))?.name ?? null);
+        draw();
+      }));
+    } else {
+      const b = button(`Download ${size(m.size)}`, `Download ${m.title}, ${size(m.size)}`, () => get(m));
+      b.className = 'get';
+      b.disabled = Boolean(loading);
+      side.append(b);
+    }
+    row.append(side);
+    return row;
+  }));
+}
+
+async function open() {
+  if (!navigator.gpu) {
+    const p = el('p', 'wrong');
+    const a = el('a', '', 'use the slower CPU version');
+    a.href = 'cpu/';
+    p.append('This browser does not offer WebGPU. Try a current Chrome, Edge or Safari, or ', a, '.');
+    $('models').replaceWith(p);
+    choose(null);
+    $('text').placeholder = 'WebGPU is needed';
+    return;
+  }
+  const names = [remembered(), ...MODELS.map(m => m.name)].filter(n => MODELS.some(m => m.name === n));
+  let first = null;
+  for (const n of names) if (!first && await held(n)) first = n;
+  choose(first);
+  await draw();
+}
+
+open();

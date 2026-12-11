@@ -53,7 +53,7 @@ almide test src/
 almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
 ```
 
-通过 HTTP 提供 `docs/`。模型会在发送第一条消息时从 Hugging Face 下载。以下是四月
+通过 HTTP 提供 `docs/`。在页面上选择模型并点击 Download，就会从 Hugging Face 下载。以下是四月
 CPU 版本的说明。
 
 ## 模型

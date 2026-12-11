@@ -57,8 +57,8 @@ almide test src/
 almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
 ```
 
-Serve `docs/` over HTTP. The model comes from Hugging Face with the first
-message. The sections below describe the CPU version from April.
+Serve `docs/` over HTTP. Choose a model on the page and press
+Download; it comes from Hugging Face. The sections below describe the CPU version from April.
 
 ## Model
 

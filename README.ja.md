@@ -56,8 +56,8 @@ almide test src/
 almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
 ```
 
-`docs/` を HTTP で配信します。モデルは最初のメッセージのときに Hugging Face から
-取得します。以下は 4 月の CPU 版の説明です。
+`docs/` を HTTP で配信します。ページでモデルを選んで Download を押すと、Hugging Face
+から取得します。以下は 4 月の CPU 版の説明です。
 
 ## モデル
 
