@@ -299,7 +299,7 @@ function notice() {
   const [key, ...args] = fellAt?.where ?? [];
   let p = $('fell');
   if (!p) { p = el('p', 'warn'); p.id = 'fell'; $('models').before(p); }
-  p.textContent = [t('fell', title, other), key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', fellAt?.limits ? t('gpuLimits', fellAt.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
+  p.textContent = [t('fell', title, other), key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', fellAt?.version ? t('began', fellAt.after, fellAt.version) : t('noTrail'), fellAt?.limits ? t('gpuLimits', fellAt.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
 }
 
 function caution() {
