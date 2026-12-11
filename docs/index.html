@@ -46,7 +46,7 @@
         <a class="quiet" href="https://github.com/almide/bonsai-almide">How it works</a>
         <details class="settings"><summary>Settings</summary>
           <div>
-            <label>Instructions<input id="system" value="" placeholder="Optional"></label>
+            <label>Instructions<textarea id="system" rows="4" placeholder="Optional">You are Bonsai, a helpful assistant. Reply in the language of the user's latest message. A short or vague question is about your previous answer. If the user asks what you said in another language, translate your previous answer into that language.</textarea></label>
             <label>Model<select id="model"><option value="4B" selected>4B — smarter, 1.2 GB</option><option value="2B">2B — lighter, 0.5 GB</option></select></label>
             <label>Temperature<input id="heat" type="number" value="0.7" min="0" max="2" step="0.1"></label>
             <label>Longest answer<input id="longest" type="number" value="1024" min="16" max="2048" step="16"></label>

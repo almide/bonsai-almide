@@ -145,7 +145,7 @@ async function send(text) {
     let said = '';
     let count = 0;
     while (count < longest && !stopped) {
-      const bytes = bonsai.next(scores, heat, 20, 0.8, 1.5, Math.random());
+      const bytes = bonsai.next(scores, heat, 20, 0.8, 0.5, Math.random());
       if (!bytes.length) break;
       said += decoder.decode(bytes, { stream: true });
       count += 1;

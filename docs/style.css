@@ -105,8 +105,8 @@ header h1 { font-size: 20px; font-weight: 600; letter-spacing: -.03em; }
 .dock { position: sticky; bottom: 0; padding: 12px 0 18px; background: var(--flood); }
 form { display: flex; align-items: end; gap: 8px; padding: 8px; border: 1px solid var(--flood-line); border-radius: 12px; background: var(--flood-2); }
 form:focus-within { border-color: var(--flood-ink); }
-textarea { flex: 1; min-width: 0; max-height: 200px; padding: 10px 10px; border: 0; background: transparent; color: var(--flood-ink); font: 400 17px/1.5 var(--sans); resize: none; outline: none !important; field-sizing: content; }
-textarea::placeholder { color: var(--flood-muted); opacity: 1; }
+#text { flex: 1; min-width: 0; max-height: 200px; padding: 10px 10px; border: 0; background: transparent; color: var(--flood-ink); font: 400 17px/1.5 var(--sans); resize: none; outline: none !important; field-sizing: content; }
+:is(#text, #system)::placeholder { color: var(--flood-muted); opacity: 1; }
 #send { min-width: 84px; min-height: 46px; border: 0; border-radius: 7px; background: var(--flood-ink); color: var(--flood); font-size: 16px; font-weight: 600; cursor: pointer; }
 #send:disabled { opacity: .55; cursor: default; }
 .load { display: grid; gap: 8px; margin-bottom: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -125,7 +125,7 @@ summary::-webkit-details-marker { display: none; }
 .settings { position: static; }
 .settings > div { position: absolute; right: 0; bottom: calc(100% + 4px); display: grid; gap: 14px; width: min(340px, calc(100vw - 36px)); padding: 20px; border: 1px solid var(--flood-line); border-radius: 10px; background: var(--flood); color: var(--flood-ink); }
 .settings label { display: grid; gap: 4px; font-size: 15px; }
-.settings :is(input, select) { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--flood-line); border-radius: 6px; background: var(--flood-2); color: var(--flood-ink); font: 400 16px var(--sans); }
+.settings :is(input, select, textarea) { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--flood-line); border-radius: 6px; background: var(--flood-2); color: var(--flood-ink); font: 400 16px var(--sans); }
 
 @media (max-width: 799px) { .talk { padding-inline: 18px; } }
 @media (max-width: 360px) { .talk { padding-inline: 12px; } }
