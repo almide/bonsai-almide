@@ -1,0 +1,12 @@
+[package]
+name = "bonsai_check"
+version = "0.1.0"
+description = "The same model computed plainly on the CPU, to compare with what the GPU answers"
+
+[dependencies]
+bonsai_web = { path = "../web" }
+
+[permissions]
+allow = ["FS.read", "IO.stdout", "Env.read"]
+fs = { read = ["*"] }
+env = []

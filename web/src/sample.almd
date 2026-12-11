@@ -1,14 +1,10 @@
-fn score(v: Float, seen: Bool, penalty: Float) -> Float =
-  if not seen then v
-  else if v > 0.0 then v / penalty else v * penalty
-
-fn best(logits: Bytes, recent: Set[Int], penalty: Float, keep: Int) -> List[(Int, Float)] = {
+fn best(logits: Bytes, recent: Set[Int], held_back: Float, keep: Int) -> List[(Int, Float)] = {
   var top: List[(Int, Float)] = []
   var floor = -1.0e30
   for i in 0..<(bytes.len(logits) / 4) {
     let raw = bytes.get_f32_le(logits, i * 4) ?? -1.0e30
     if raw > floor then {
-      let v = score(raw, set.contains(recent, i), penalty)
+      let v = if set.contains(recent, i) then raw - held_back else raw
       if v > floor then {
         list.push(top, (i, v))
         if list.len(top) >= keep * 2 then {
@@ -19,6 +15,17 @@ fn best(logits: Bytes, recent: Set[Int], penalty: Float, keep: Int) -> List[(Int
     } else ()
   }
   top |> list.sort_by(((_, x)) => -x) |> list.take(keep)
+}
+
+fn likely(weights: List[(Int, Float)], share: Float) -> List[(Int, Float)] = {
+  let enough = share * (weights |> list.map(((_, w)) => w) |> list.sum)
+  var sum = 0.0
+  var out: List[(Int, Float)] = []
+  for (id, w) in weights {
+    if sum < enough or list.is_empty(out) then list.push(out, (id, w)) else ()
+    sum = sum + w
+  }
+  out
 }
 
 fn draw(weights: List[(Int, Float)], at: Float) -> Int = {
@@ -35,12 +42,12 @@ fn draw(weights: List[(Int, Float)], at: Float) -> Int = {
   chosen
 }
 
-fn pick(logits: Bytes, recent: List[Int], heat: Float, keep: Int, penalty: Float, roll: Float) -> Int = {
-  let top = best(logits, set.from_list(recent), penalty, if heat <= 0.0 then 1 else keep)
+fn pick(logits: Bytes, recent: List[Int], heat: Float, keep: Int, share: Float, held_back: Float, roll: Float) -> Int = {
+  let top = best(logits, set.from_list(recent), held_back, if heat <= 0.0 then 1 else keep)
   if heat <= 0.0 then top[0].0
   else {
     let peak = top[0].1
-    let weights = top |> list.map(((id, v)) => (id, math.exp((v - peak) / heat)))
+    let weights = top |> list.map(((id, v)) => (id, math.exp((v - peak) / heat))) |> likely(share)
     draw(weights, roll * (weights |> list.map(((_, w)) => w) |> list.sum))
   }
 }
@@ -54,14 +61,18 @@ fn packed(xs: List[Float]) -> Bytes = {
 }
 
 test "without heat the largest wins" {
-  assert_eq(pick(packed([0.5, 3.0, -1.0]), [], 0.0, 40, 1.3, 0.9), 1)
+  assert_eq(pick(packed([0.5, 3.0, -1.0]), [], 0.0, 20, 1.0, 0.0, 0.9), 1)
 }
 
 test "a word just used is held back" {
-  assert_eq(pick(packed([2.9, 3.0, -1.0]), [1], 0.0, 40, 1.3, 0.9), 0)
+  assert_eq(pick(packed([2.9, 3.0, -1.0]), [1], 0.0, 20, 1.0, 1.5, 0.9), 0)
 }
 
 test "a roll walks down the weights" {
-  assert_eq(pick(packed([1.0, 1.0]), [], 1.0, 2, 1.0, 0.1), 0)
-  assert_eq(pick(packed([1.0, 1.0]), [], 1.0, 2, 1.0, 0.9), 1)
+  assert_eq(pick(packed([1.0, 1.0]), [], 1.0, 2, 1.0, 0.0, 0.1), 0)
+  assert_eq(pick(packed([1.0, 1.0]), [], 1.0, 2, 1.0, 0.0, 0.9), 1)
+}
+
+test "unlikely words are cut off" {
+  assert_eq(likely([(1, 6.0), (2, 3.0), (3, 1.0)], 0.8), [(1, 6.0), (2, 3.0)])
 }

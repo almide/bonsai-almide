@@ -20,22 +20,33 @@ AOT コンパイル言語、Rust/WASM 2 target) でビルドして、browser 上
 
 **話しかける: https://almide.github.io/bonsai-almide/**
 
-Bonsai 1.7B が、WebGPU を通して手元の GPU で動きます。GGUF ファイルの読み取り、
-トークナイザ、GPU に渡す処理の順番、サンプリングは Almide で書いてあり
-（[web/src](web/src)）、69 KB の WebAssembly ファイル 1 つになります。GPU の
-カーネルは、同じプログラムの中に WGSL の文字列として入っています。
+[Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) の 4B
+（スマホでは 2B、設定でも選べます）が、WebGPU を通して手元の GPU で動きます。
+GGUF ファイルの読み取り、トークナイザ、GPU に渡す処理の順番、サンプリングは
+Almide で書いてあり（[web/src](web/src)）、84 KB の WebAssembly ファイル 1 つに
+なります。GPU のカーネルは、同じプログラムの中に WGSL の文字列として入っています。
 [docs/bonsai/gpu.js](docs/bonsai/gpu.js) が、その呼び出しをブラウザに渡します。
 
 ### 性能数値
 
-Apple M4 Pro、Chrome、"What is the capital of Japan?":
+Apple M4 Pro、Chrome、短い質問:
 
-| | 最初のトークン | その後 |
-|---|---|---|
-| 4 月、CPU（[docs/cpu](docs/cpu)） | 21.4 秒 | 1.5 トークン/秒 |
-| いま、GPU | 0.16 秒 | 152 トークン/秒 |
+| | ダウンロード | 最初のトークン | その後 |
+|---|---|---|---|
+| 4B | 1.21 GB | 0.3 秒 | 約 61 トークン/秒 |
+| 2B | 0.55 GB | 0.1 秒 | 約 110 トークン/秒 |
+| 4 月の Bonsai 1.7B、CPU（[docs/cpu](docs/cpu)） | 0.25 GB | 21.4 秒 | 1.5 トークン/秒 |
 
-会話が 750 トークンほどになると、約 120 トークン/秒に下がります。
+### 計算は合っているか
+
+[check](check) は、同じモデルを CPU でもう一度、素直に計算します。これも Almide です。
+2B モデルに "Hi" と入れたときの次のトークンの上位 5 つは GPU と同じで、点数は小数第 3 位
+まで一致します。
+
+```bash
+cd check && almide build src/main.almd --release -o check
+./check Ternary-Bonsai-2-2B-Q2_0.gguf "Hi"
+```
 
 ### ページのビルド
 
@@ -45,8 +56,8 @@ almide test src/
 almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
 ```
 
-`docs/` を HTTP で配信します（モデル 248 MB は、最初のメッセージのときに
-Hugging Face から取得します）。以下は 4 月の CPU 版の説明です。
+`docs/` を HTTP で配信します。モデルは最初のメッセージのときに Hugging Face から
+取得します。以下は 4 月の CPU 版の説明です。
 
 ## モデル
 

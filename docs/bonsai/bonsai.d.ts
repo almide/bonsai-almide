@@ -27,7 +27,7 @@ export interface Hooks {
     gpu_buffer: (size: number) => number;
     gpu_numbers: (a: number, b: number, c: number) => number;
     gpu_set: (numbers: number, a: number, b: number) => void;
-    gpu_load: (buffer: number, at: number, size: number) => void;
+    gpu_load: (buffer: number, at: number, size: number, file_at: number) => void;
     gpu_bind: (shader: number, buffers: string) => number;
     gpu_run: (shader: number, bind: number, groups: number) => void;
     gpu_submit: () => void;
@@ -36,10 +36,12 @@ export interface Hooks {
 }
 
 export function init(source?: WasmSource, hooks?: Hooks): Promise<void>;
-export function open(head: Uint8Array): number;
+export function words(head: Uint8Array): Array<number>;
+export function open(): number;
+export function span(n: number): Array<number>;
 export function load(n: number): void;
 export function logits(): number;
 export function logits_size(): number;
 export function forget(): void;
 export function ask(system: string, text: string, longest: number): number;
-export function next(scores: Uint8Array, heat: number, keep: number, penalty: number, roll: number): Uint8Array;
+export function next(scores: Uint8Array, heat: number, keep: number, share: number, held_back: number, roll: number): Uint8Array;

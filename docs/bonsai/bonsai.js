@@ -287,7 +287,7 @@ function imports() {
   jsImports.gpu_buffer = (a0) => { try { return toI64(sync("js", "gpu_buffer", hook("js", "gpu_buffer")(fromI64(a0, "gpu_buffer"))), "gpu_buffer"); } catch (e) { throw abandon("js", "gpu_buffer", e); } };
   jsImports.gpu_numbers = (a0, a1, a2) => { try { return toI64(sync("js", "gpu_numbers", hook("js", "gpu_numbers")(fromI64(a0, "gpu_numbers"), fromI64(a1, "gpu_numbers"), fromI64(a2, "gpu_numbers"))), "gpu_numbers"); } catch (e) { throw abandon("js", "gpu_numbers", e); } };
   jsImports.gpu_set = (a0, a1, a2) => { try { sync("js", "gpu_set", hook("js", "gpu_set")(fromI64(a0, "gpu_set"), fromI64(a1, "gpu_set"), fromI64(a2, "gpu_set"))); } catch (e) { throw abandon("js", "gpu_set", e); } };
-  jsImports.gpu_load = (a0, a1, a2) => { try { sync("js", "gpu_load", hook("js", "gpu_load")(fromI64(a0, "gpu_load"), fromI64(a1, "gpu_load"), fromI64(a2, "gpu_load"))); } catch (e) { throw abandon("js", "gpu_load", e); } };
+  jsImports.gpu_load = (a0, a1, a2, a3) => { try { sync("js", "gpu_load", hook("js", "gpu_load")(fromI64(a0, "gpu_load"), fromI64(a1, "gpu_load"), fromI64(a2, "gpu_load"), fromI64(a3, "gpu_load"))); } catch (e) { throw abandon("js", "gpu_load", e); } };
   jsImports.gpu_bind = (a0, a1) => { try { return toI64(sync("js", "gpu_bind", hook("js", "gpu_bind")(fromI64(a0, "gpu_bind"), readString(a1))), "gpu_bind"); } catch (e) { throw abandon("js", "gpu_bind", e); } };
   jsImports.gpu_run = (a0, a1, a2) => { try { sync("js", "gpu_run", hook("js", "gpu_run")(fromI64(a0, "gpu_run"), fromI64(a1, "gpu_run"), fromI64(a2, "gpu_run"))); } catch (e) { throw abandon("js", "gpu_run", e); } };
   jsImports.gpu_submit = () => { try { sync("js", "gpu_submit", hook("js", "gpu_submit")()); } catch (e) { throw abandon("js", "gpu_submit", e); } };
@@ -298,29 +298,41 @@ function imports() {
 }
 
 const S0p0 = {k:"bytes"};
-const S0r = {k:"res",ok:{k:"int"},err:{k:"str"}};
-function $open($0) {
+const S0r = {k:"res",ok:{k:"list",stride:8,el:{k:"int"}},err:{k:"str"}};
+function $words($0) {
   ready();
-  const h0 = putBlock(S0p0, $0, "open");
-    return takeResult(instance.exports.open(h0), S0r, "open");
+  const h0 = putBlock(S0p0, $0, "words");
+    return takeResult(instance.exports.words(h0), S0r, "words");
 }
 
-const S1r = {k:"res",ok:{k:"unit"},err:{k:"str"}};
+const S1r = {k:"res",ok:{k:"int"},err:{k:"str"}};
+function $open() {
+  ready();
+    return takeResult(instance.exports.open(), S1r, "open");
+}
+
+const S2r = {k:"res",ok:{k:"list",stride:8,el:{k:"int"}},err:{k:"str"}};
+function $span($0) {
+  ready();
+    return takeResult(instance.exports.span(toI64($0, "span")), S2r, "span");
+}
+
+const S3r = {k:"res",ok:{k:"unit"},err:{k:"str"}};
 function $load($0) {
   ready();
-    return takeResult(instance.exports.load(toI64($0, "load")), S1r, "load");
+    return takeResult(instance.exports.load(toI64($0, "load")), S3r, "load");
 }
 
-const S2r = {k:"res",ok:{k:"int"},err:{k:"str"}};
+const S4r = {k:"res",ok:{k:"int"},err:{k:"str"}};
 function $logits() {
   ready();
-    return takeResult(instance.exports.logits(), S2r, "logits");
+    return takeResult(instance.exports.logits(), S4r, "logits");
 }
 
-const S3r = {k:"res",ok:{k:"int"},err:{k:"str"}};
+const S5r = {k:"res",ok:{k:"int"},err:{k:"str"}};
 function $logits_size() {
   ready();
-    return takeResult(instance.exports.logits_size(), S3r, "logits_size");
+    return takeResult(instance.exports.logits_size(), S5r, "logits_size");
 }
 
 function $forget() {
@@ -328,24 +340,19 @@ function $forget() {
     instance.exports.forget();
 }
 
-const S5r = {k:"res",ok:{k:"int"},err:{k:"str"}};
+const S7r = {k:"res",ok:{k:"int"},err:{k:"str"}};
 function $ask($0, $1, $2) {
   ready();
   const h0 = allocString($0);
   const h1 = allocString($1);
-  try {
-    return takeResult(instance.exports.ask(h0, h1, toI64($2, "ask")), S5r, "ask");
-  } finally {
-    instance.exports.__release(h0);
-    instance.exports.__release(h1);
-  }
+    return takeResult(instance.exports.ask(h0, h1, toI64($2, "ask")), S7r, "ask");
 }
 
-const S6p0 = {k:"bytes"};
-const S6r = {k:"res",ok:{k:"bytes"},err:{k:"str"}};
-function $next($0, $1, $2, $3, $4) {
+const S8p0 = {k:"bytes"};
+const S8r = {k:"res",ok:{k:"bytes"},err:{k:"str"}};
+function $next($0, $1, $2, $3, $4, $5) {
   ready();
-  const h0 = putBlock(S6p0, $0, "next");
-    return takeResult(instance.exports.next(h0, Number($1), toI64($2, "next"), Number($3), Number($4)), S6r, "next");
+  const h0 = putBlock(S8p0, $0, "next");
+    return takeResult(instance.exports.next(h0, Number($1), toI64($2, "next"), Number($3), Number($4), Number($5)), S8r, "next");
 }
-export { $open as open, $load as load, $logits as logits, $logits_size as logits_size, $forget as forget, $ask as ask, $next as next };
+export { $words as words, $open as open, $span as span, $load as load, $logits as logits, $logits_size as logits_size, $forget as forget, $ask as ask, $next as next };

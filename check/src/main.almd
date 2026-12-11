@@ -1,0 +1,209 @@
+import env
+import fs
+import bonsai_web.gguf
+import bonsai_web.tokenizer
+
+type State = { past: List[List[Float]], memory: List[List[Float]], keys: List[List[Float]], values: List[List[Float]] }
+
+fn tensor(f: gguf.File, name: String) -> gguf.Tensor = (f.tensors |> list.find((t) => t.name == name)) ?? {
+  name: name,
+  cols: 0,
+  rows: 0,
+  kind: 0,
+  at: 0,
+}
+
+fn floats(b: Bytes, f: gguf.File, name: String) -> List[Float] = {
+  let t = tensor(f, name)
+  bytes.get_f32_le_array(b, t.at, t.cols * t.rows) ?? []
+}
+
+fn ternary_row(b: Bytes, at: Int, cols: Int) -> List[Float] = {
+  var out: List[Float] = list.with_capacity(cols)
+  for block in 0..<(cols / 64) {
+    let p = at + block * 18
+    let scale = bytes.get_f16_le(b, p) ?? 0.0
+    for i in 0..<64 {
+      let two = int.band(int.bshr(bytes.get(b, p + 2 + i / 4) ?? 0, i % 4 * 2), 3)
+      list.push(out, float.from(two - 1) * scale)
+    }
+  }
+  out
+}
+
+fn times(b: Bytes, f: gguf.File, name: String, x: List[Float]) -> List[Float] = {
+  let t = tensor(f, name)
+  var out: List[Float] = list.with_capacity(t.rows)
+  for row in 0..<t.rows {
+    var sum = 0.0
+    for block in 0..<(t.cols / 64) {
+      let p = t.at + (row * (t.cols / 64) + block) * 18
+      var part = 0.0
+      for i in 0..<16 {
+        let four = bytes.get(b, p + 2 + i) ?? 0
+        let at = block * 64 + i * 4
+        part = part + float.from(int.band(four, 3) - 1) * x[at] + float.from(int.band(int.bshr(four, 2), 3) - 1) * x[at + 1] + float.from(int.band(int.bshr(four, 4), 3) - 1) * x[at + 2] + float.from(int.bshr(four, 6) - 1) * x[at + 3]
+      }
+      sum = sum + part * (bytes.get_f16_le(b, p) ?? 0.0)
+    }
+    list.push(out, sum)
+  }
+  out
+}
+
+fn butterfly(x: List[Float]) -> List[Float] =
+  if list.len(x) == 1 then x
+  else {
+    let half = list.len(x) / 2
+    let a = butterfly(list.take(x, half))
+    let b = butterfly(list.drop(x, half))
+    (a |> list.enumerate |> list.map(((i, v)) => v + b[i])) + (a |> list.enumerate |> list.map(((i, v)) => v - b[i]))
+  }
+
+fn hadamard(x: List[Float]) -> List[Float] = list.range(0, list.len(x) / 512) |> list.flat_map((n) => butterfly(list.slice(x, n * 512, n * 512 + 512))) |> list.map((v) => v / math.sqrt(512.0))
+
+fn signs(b: Bytes, f: gguf.File, n: Int) -> List[Float] = {
+  let (at, _) = f.lists["prism.hadamard.sign_values"] ?? (0, 0)
+  let (widths, count) = f.lists["prism.hadamard.sign_widths"] ?? (0, 0)
+  let all = list.range(0, count) |> list.map((i) => gguf.u32(b, widths + i * 4))
+  let skip = all |> list.take_while((w) => w != n) |> list.sum
+  list.range(0, n) |> list.map((i) => float.from(bytes.get_i32_le(b, at + (skip + i) * 4) ?? 0))
+}
+
+fn scaled(x: List[Float], y: List[Float]) -> List[Float] = x |> list.enumerate |> list.map(((i, v)) => v * y[i])
+
+fn plus(x: List[Float], y: List[Float]) -> List[Float] = x |> list.enumerate |> list.map(((i, v)) => v + y[i])
+
+fn dot(x: List[Float], y: List[Float]) -> Float = scaled(x, y) |> list.sum
+
+fn norm(x: List[Float], gain: List[Float]) -> List[Float] = {
+  let k = 1.0 / math.sqrt(dot(x, x) / float.from(list.len(x)) + 0.000001)
+  scaled(x, gain) |> list.map((v) => v * k)
+}
+
+fn sigmoid(v: Float) -> Float = 1.0 / (1.0 + math.exp(-v))
+
+fn silu(v: Float) -> Float = v * sigmoid(v)
+
+fn part(x: List[Float], n: Int, size: Int) -> List[Float] = list.slice(x, n * size, n * size + size)
+
+fn delta(b: Bytes, f: gguf.File, n: Int, x: List[Float], s: State) -> (List[Float], State) = {
+  let name = (t) => "blk.${n}.${t}"
+  let heads = f.ints["qwen35.ssm.time_step_rank"] ?? 0
+  let pairs = f.ints["qwen35.ssm.group_count"] ?? 0
+  let turned = hadamard(scaled(x, signs(b, f, list.len(x))))
+  let mix = times(b, f, name("attn_qkv.weight"), turned)
+  let z = times(b, f, name("attn_gate.weight"), turned)
+  let taps = floats(b, f, name("ssm_conv1d.weight"))
+  let past = list.take_end(s.past + [mix], 4)
+  let lack = 4 - list.len(past)
+  let slid = mix |> list.enumerate |> list.map(((c, _)) => silu(past |> list.enumerate |> list.map(((t, p)) => p[c] * taps[c * 4 + lack + t]) |> list.sum))
+  let alpha = floats(b, f, name("ssm_alpha.weight"))
+  let beta = floats(b, f, name("ssm_beta.weight"))
+  let fade = floats(b, f, name("ssm_a"))
+  let bias = floats(b, f, name("ssm_dt.bias"))
+  let gain = floats(b, f, name("ssm_norm.weight"))
+  let unit = (v) => {
+    let k = 1.0 / math.sqrt(dot(v, v) + 0.000001)
+    v |> list.map((e) => e * k)
+  }
+  var memory: List[List[Float]] = []
+  var out: List[Float] = []
+  for h in 0..<heads {
+    let q = unit(part(slid, h % pairs, 128)) |> list.map((v) => v / math.sqrt(128.0))
+    let k = unit(part(slid, pairs + h % pairs, 128))
+    let v = part(slid, pairs * 2 + h, 128)
+    let open = sigmoid(dot(part(beta, h, list.len(x)), x))
+    let left = math.exp(fade[h] * math.log(1.0 + math.exp(dot(part(alpha, h, list.len(x)), x) + bias[h])))
+    let old = (list.get(s.memory, h) ?? list.repeat(0.0, 16384)) |> list.map((m) => m * left)
+    let change = v |> list.enumerate |> list.map(((d, want)) => (want - dot(part(old, d, 128), k)) * open)
+    let new = old |> list.enumerate |> list.map(((i, m)) => m + k[i % 128] * change[i / 128])
+    let found = list.range(0, 128) |> list.map((d) => dot(part(new, d, 128), q))
+    list.push(memory, new)
+    out = out + scaled(norm(found, gain), part(z, h, 128) |> list.map(silu))
+  }
+  let per = heads / pairs
+  let grouped = list.range(0, heads) |> list.flat_map((g) => part(out, g % per * pairs + g / per, 128))
+  let end = times(
+    b,
+    f,
+    name("ssm_out.weight"),
+    hadamard(scaled(grouped, signs(b, f, list.len(grouped)))),
+  )
+  (end, { ...s, past: past, memory: memory })
+}
+
+fn rotated(x: List[Float], at: Int, theta: Float) -> List[Float] = x |> list.enumerate |> list.map(((i, v)) => if i >= 64 then v
+else {
+  let angle = float.from(at) / float.pow(theta, float.from(i % 32) / 32.0)
+  if i < 32 then v * math.cos(angle) - x[i + 32] * math.sin(angle) else v * math.cos(angle) + x[i - 32] * math.sin(angle)
+})
+
+fn attend(b: Bytes, f: gguf.File, n: Int, x: List[Float], at: Int, s: State) -> (List[Float], State) = {
+  let name = (t) => "blk.${n}.${t}.weight"
+  let heads = f.ints["qwen35.attention.head_count"] ?? 0
+  let shared = f.ints["qwen35.attention.head_count_kv"] ?? 0
+  let theta = f.floats["qwen35.rope.freq_base"] ?? 0.0
+  let turned = hadamard(scaled(x, signs(b, f, list.len(x))))
+  let both = times(b, f, name("attn_q"), turned)
+  let k = times(b, f, name("attn_k"), turned)
+  let v = times(b, f, name("attn_v"), turned)
+  let kg = floats(b, f, name("attn_k_norm"))
+  let qg = floats(b, f, name("attn_q_norm"))
+  let keys = s.keys + [
+    list.range(0, shared) |> list.flat_map((h) => rotated(norm(part(k, h, 256), kg), at, theta))
+  ]
+  let values = s.values + [v]
+  let out = list.range(0, heads) |> list.flat_map((h) => {
+    let q = rotated(norm(part(both, h * 2, 256), qg), at, theta)
+    let mine = h * shared / heads
+    let score = keys |> list.map((row) => dot(part(row, mine, 256), q) / 16.0)
+    let peak = score |> list.fold(-1.0e300, (a, e) => float.max(a, e))
+    let share = score |> list.map((e) => math.exp(e - peak))
+    let all = list.sum(share)
+    let gate = part(both, h * 2 + 1, 256)
+    list.range(0, 256) |> list.map((d) => (values |> list.enumerate |> list.map(((t, row)) => row[mine * 256 + d] * share[t]) |> list.sum) / all * sigmoid(gate[d]))
+  })
+  (times(b, f, name("attn_output"), hadamard(scaled(out, signs(b, f, list.len(out))))), { ...s, keys: keys, values: values })
+}
+
+effect fn main() -> Unit = {
+  let args = env.args()
+  let b = fs.read_bytes(args[0])!
+  let f = gguf.parse(b)!
+  let layers = f.ints["qwen35.block_count"] ?? 0
+  let every = f.ints["qwen35.full_attention_interval"] ?? 1
+  let words = tensor(f, "token_embd.weight")
+  var states = list.repeat(({ past: [], memory: [], keys: [], values: [] }: State), layers)
+  let t = tokenizer.build(f.tokens, f.merges)
+  for (at, id) in (tokenizer.turn(t, "user", args[1]) + tokenizer.answer(t)) |> list.enumerate {
+    var h = scaled(
+      hadamard(ternary_row(b, words.at + id * (words.cols / 64) * 18, words.cols)),
+      signs(b, f, words.cols),
+    )
+    for n in 0..<layers {
+      let x = norm(h, floats(b, f, "blk.${n}.attn_norm.weight"))
+      let (o, s) = if (n + 1) % every == 0 then attend(b, f, n, x, at, states[n])
+      else delta(b, f, n, x, states[n])
+      states[n] = s
+      let mid = plus(h, o)
+      let y = norm(mid, floats(b, f, "blk.${n}.post_attention_norm.weight"))
+      let turned = hadamard(scaled(y, signs(b, f, list.len(y))))
+      let gate = times(b, f, "blk.${n}.ffn_gate.weight", turned) |> list.map(silu)
+      let up = scaled(gate, times(b, f, "blk.${n}.ffn_up.weight", turned))
+      h = plus(
+        mid,
+        times(b, f, "blk.${n}.ffn_down.weight", hadamard(scaled(up, signs(b, f, list.len(up))))),
+      )
+    }
+    let last = norm(h, floats(b, f, "output_norm.weight"))
+    let logits = times(
+      b,
+      f,
+      "token_embd.weight",
+      hadamard(scaled(last, signs(b, f, list.len(last)))),
+    )
+    let top = logits |> list.enumerate |> list.sort_by(((_, v)) => -v) |> list.take(5)
+    println("${at} ${id}: " + (top |> list.map(((i, v)) => "${i}=${float.to_fixed(v, 4)}") |> list.join(" ")))
+  }
+}

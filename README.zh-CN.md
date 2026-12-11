@@ -19,21 +19,31 @@
 
 **试一试: https://almide.github.io/bonsai-almide/**
 
-Bonsai 1.7B 通过 WebGPU 在你自己的 GPU 上运行。读取 GGUF 文件、分词器、
-GPU 工作的顺序和采样都用 Almide 编写（[web/src](web/src)），编译成一个
-69 KB 的 WebAssembly 文件。GPU 内核是同一个程序里的 WGSL 文本。
+[Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) 4B
+（手机上为 2B，也可在设置中选择）通过 WebGPU 在你自己的 GPU 上运行。读取 GGUF
+文件、分词器、GPU 工作的顺序和采样都用 Almide 编写（[web/src](web/src)），编译成
+一个 84 KB 的 WebAssembly 文件。GPU 内核是同一个程序里的 WGSL 文本。
 [docs/bonsai/gpu.js](docs/bonsai/gpu.js) 把调用转交给浏览器。
 
 ### 性能数据
 
-Apple M4 Pro，Chrome，"What is the capital of Japan?":
+Apple M4 Pro，Chrome，简短的问题:
 
-| | 第一个 token | 之后 |
-|---|---|---|
-| 四月，CPU（[docs/cpu](docs/cpu)） | 21.4 秒 | 1.5 token/秒 |
-| 现在，GPU | 0.16 秒 | 152 token/秒 |
+| | 下载 | 第一个 token | 之后 |
+|---|---|---|---|
+| 4B | 1.21 GB | 0.3 秒 | 约 61 token/秒 |
+| 2B | 0.55 GB | 0.1 秒 | 约 110 token/秒 |
+| 四月的 Bonsai 1.7B，CPU（[docs/cpu](docs/cpu)） | 0.25 GB | 21.4 秒 | 1.5 token/秒 |
 
-对话达到约 750 个 token 后，会降到约 120 token/秒。
+### 计算是否正确
+
+[check](check) 用 CPU 把同一个模型再直接计算一遍，同样用 Almide 编写。对 2B 模型输入
+"Hi" 时，得分最高的五个 token 与 GPU 相同，分数在小数点后三位一致。
+
+```bash
+cd check && almide build src/main.almd --release -o check
+./check Ternary-Bonsai-2-2B-Q2_0.gguf "Hi"
+```
 
 ### 构建页面
 
@@ -43,8 +53,8 @@ almide test src/
 almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
 ```
 
-通过 HTTP 提供 `docs/`（248 MB 的模型会在发送第一条消息时从 Hugging Face
-下载）。以下是四月 CPU 版本的说明。
+通过 HTTP 提供 `docs/`。模型会在发送第一条消息时从 Hugging Face 下载。以下是四月
+CPU 版本的说明。
 
 ## 模型
 

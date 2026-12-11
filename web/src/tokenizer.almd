@@ -60,7 +60,7 @@ fn cut(cs: List[String], at: Int) -> Int = {
   if short > 0 then at + short
   else if letter(c) then run(cs, at, letter)
   else if not digit(c) and not newline(c) and letter(next) then run(cs, at + 1, letter)
-  else if digit(c) then int.min(run(cs, at, digit), at + 3)
+  else if digit(c) then at + 1
   else if mark(c) then run(cs, run(cs, at, mark), newline)
   else if c == " " and mark(next) then run(cs, run(cs, at + 1, mark), newline)
   else {
@@ -124,8 +124,24 @@ fn id(t: Tokenizer, token: String) -> Int = t.ids[token] ?? -1
 
 fn spell(t: Tokenizer, id: Int) -> Bytes = bytes.from_list(string.to_list(list.get(t.tokens, id) ?? "") |> list.filter_map((c) => t.raw[c]))
 
-test "numbers are cut every three digits" {
-  assert_eq(words("year 2026!"), ["year", " ", "202", "6", "!"])
+fn turn(t: Tokenizer, who: String, text: String) -> List[Int] = [id(
+  t,
+  "<|im_start|>",
+)] + encode(t, "${who}\n${text}") + [id(t, "<|im_end|>")] + encode(
+  t,
+  "\n",
+)
+
+fn answer(t: Tokenizer) -> List[Int] = [id(t, "<|im_start|>")] + encode(
+  t,
+  "assistant\n",
+) + [id(t, "<think>")] + encode(t, "\n\n") + [id(t, "</think>")] + encode(
+  t,
+  "\n\n",
+)
+
+test "every digit stands alone" {
+  assert_eq(words("year 26!"), ["year", " ", "2", "6", "!"])
 }
 
 test "a space belongs to the word after it" {

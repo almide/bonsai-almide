@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bonsai — a language model in your browser, written in Almide</title>
-<meta name="description" content="Talk to Bonsai, a 1.7-billion-parameter language model with 1-bit weights. It runs on your own GPU, in this page. The program is written in Almide.">
+<meta name="description" content="Talk to Bonsai, a language model with ternary weights. It runs on your own GPU, in this page. The program is written in Almide.">
 <link rel="canonical" href="https://almide.github.io/bonsai-almide/">
 <meta property="og:title" content="A language model that runs inside this page">
-<meta property="og:description" content="Bonsai 1.7B with 1-bit weights, on your own GPU. Written in Almide.">
+<meta property="og:description" content="Talk to Bonsai on your own GPU. Written in Almide.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://almide.github.io/bonsai-almide/">
 <meta property="og:image" content="https://almide.github.io/bonsai-almide/og.png">
@@ -37,8 +37,8 @@
       <p>Bonsai runs on your own GPU, so nothing you type leaves your machine.</p>
       <ul class="starters" id="starters">
         <li><button type="button">Why is the sky blue?</button></li>
-        <li><button type="button">Write a haiku about a small tree.</button></li>
-        <li><button type="button">Write a Python function that reverses a string.</button></li>
+        <li><button type="button">Write a short story about a lighthouse.</button></li>
+        <li><button type="button">東京から日帰りできる温泉は？</button></li>
       </ul>
     </div>
     <div class="log" id="log" role="log" aria-live="polite"></div>
@@ -49,16 +49,15 @@
         <button type="submit" id="send">Send</button>
       </form>
       <div class="under">
-        <p id="status">The first message downloads the model: 248 MB, kept in this browser afterwards.</p>
+        <p id="status"></p>
         <button type="button" class="quiet" id="clear" hidden>New conversation</button>
         <a class="quiet" href="https://github.com/almide/bonsai-almide">How it works</a>
         <details class="settings"><summary>Settings</summary>
           <div>
-            <label>Instructions<input id="system" value="You are a helpful assistant."></label>
-            <label>Temperature<input id="heat" type="number" value="0.6" min="0" max="2" step="0.1"></label>
-            <label>Choices per word<input id="keep" type="number" value="40" min="1" max="200"></label>
-            <label>Repetition penalty<input id="penalty" type="number" value="1.1" min="1" max="2" step="0.05"></label>
-            <label>Longest answer<input id="longest" type="number" value="512" min="16" max="1024" step="16"></label>
+            <label>Instructions<input id="system" value="" placeholder="Optional"></label>
+            <label>Model<select id="model"><option value="4B" selected>4B — smarter, 1.2 GB</option><option value="2B">2B — lighter, 0.5 GB</option></select></label>
+            <label>Temperature<input id="heat" type="number" value="0.7" min="0" max="2" step="0.1"></label>
+            <label>Longest answer<input id="longest" type="number" value="1024" min="16" max="2048" step="16"></label>
           </div>
         </details>
       </div>

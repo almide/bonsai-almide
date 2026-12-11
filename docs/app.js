@@ -1,13 +1,16 @@
 import { openGpu } from './bonsai/gpu.js';
 import * as bonsai from './bonsai/bonsai.js';
 
-const MODEL = 'https://huggingface.co/prism-ml/Bonsai-1.7B-gguf/resolve/main/Bonsai-1.7B-Q1_0.gguf';
+const MODELS = { '4B': 1212103520, '2B': 546689504 };
+const address = name => `https://huggingface.co/prism-ml/Ternary-Bonsai-2-${name}-gguf/resolve/main/Ternary-Bonsai-2-${name}-Q2_0.gguf`;
+const CACHE = 'bonsai-2';
 const HEAD = 16 << 20;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const status = text => { $('status').textContent = text; };
 let gpu = null;
 let ready = null;
+let loaded = '';
 let busy = false;
 let stopped = false;
 
@@ -18,47 +21,97 @@ function progress(text, part) {
   if (part === undefined) $('load-bar').removeAttribute('value'); else $('load-bar').value = part;
 }
 
-async function fetchModel() {
-  const cache = await globalThis.caches?.open('bonsai-1').catch(() => null);
-  const held = await cache?.match(MODEL).catch(() => null);
-  if (held) {
-    progress('Reading the model from this browser');
-    return new Uint8Array(await held.arrayBuffer());
-  }
-  const response = await fetch(MODEL);
+const store = () => Promise.resolve(globalThis.caches?.open(CACHE)).catch(() => null);
+
+const PIECE = 64 << 20;
+
+async function download(name, keep) {
+  const response = await fetch(address(name));
   if (!response.ok) throw new Error(`The model could not be downloaded (HTTP ${response.status}).`);
-  const total = Number(response.headers.get('content-length'));
-  const file = new Uint8Array(total);
-  const reader = response.body.getReader();
-  for (let at = 0; ;) {
-    const { done, value } = await reader.read();
-    if (done) { if (at !== total) throw new Error('The download stopped before the end.'); break; }
-    file.set(value, at);
-    at += value.length;
-    progress(`Downloading the model: ${Math.round(at / 1e6)} of ${Math.round(total / 1e6)} MB`, at / total);
-  }
-  cache?.put(MODEL, new Response(file, { headers: { 'content-length': String(total) } })).catch(() => {});
-  return file;
+  const total = MODELS[name];
+  let at = 0;
+  const counted = response.body.pipeThrough(new TransformStream({
+    transform(bytes, out) {
+      at += bytes.length;
+      progress(`Downloading the model: ${Math.round(at / 1e6)} of ${Math.round(total / 1e6)} MB`, at / total);
+      out.enqueue(bytes);
+    },
+    flush() { if (at !== total) throw new Error('The download stopped before the end. Send your message again to retry.'); },
+  }));
+  return keep(counted, total);
 }
 
-async function start() {
+async function fetchModel(name) {
+  const cache = await store();
+  const saved = async () => (await cache?.match(address(name)))?.blob();
+  let file = await saved().catch(() => null);
+  if (file && file.size !== MODELS[name]) file = null;
+  if (!file && cache) {
+    const room = await navigator.storage?.estimate?.().catch(() => null);
+    if (!room || room.quota - room.usage > MODELS[name] * 1.1) {
+      let refused = false;
+      await download(name, (body, total) => cache.put(address(name), new Response(body, { headers: { 'content-length': String(total) } })).catch(error => {
+        refused = true;
+        if (body.locked === false || /Cache/.test(error.message)) return;
+        throw error;
+      }));
+      file = refused ? null : await saved().catch(() => null);
+    }
+  }
+  if (file) return async (at, size) => new Uint8Array(await file.slice(at, at + size).arrayBuffer());
+  const pieces = [];
+  await download(name, async (body, total) => {
+    let at = 0;
+    for (let rest = total; rest > 0; rest -= PIECE) pieces.push(new Uint8Array(Math.min(PIECE, rest)));
+    const reader = body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (let from = 0; from < value.length;) {
+        const piece = pieces[Math.floor(at / PIECE)];
+        const take = Math.min(value.length - from, PIECE - at % PIECE);
+        piece.set(value.subarray(from, from + take), at % PIECE);
+        from += take;
+        at += take;
+      }
+    }
+  });
+  return async (at, size) => {
+    const out = new Uint8Array(size);
+    for (let n = 0; n < size;) {
+      const piece = pieces[Math.floor((at + n) / PIECE)];
+      const from = (at + n) % PIECE;
+      const take = Math.min(size - n, piece.length - from);
+      out.set(piece.subarray(from, from + take), n);
+      n += take;
+    }
+    return out;
+  };
+}
+
+async function start(name) {
+  gpu?.device.destroy();
   gpu = await openGpu();
   if (!gpu) throw new Error('nogpu');
   gpu.device.lost.then(info => { if (info.reason !== 'destroyed') { ready = null; status('The GPU stopped. Send again to reload the model.'); } });
-  const file = await fetchModel();
-  progress('Moving the weights to your GPU', 0);
+  const read = await fetchModel(name);
+  progress('Moving the model to your GPU', 0);
   const module = await (await fetch(new URL('./bonsai/bonsai.wasm', import.meta.url))).arrayBuffer();
   await bonsai.init(module, { js: gpu.js });
-  gpu.use(file);
-  const layers = bonsai.open(file.subarray(0, HEAD));
+  const head = await read(0, HEAD);
+  const [from, size] = bonsai.words(head);
+  gpu.use({ at: 0, bytes: head }, { at: from, bytes: await read(from, size) });
+  const layers = bonsai.open();
   for (let n = 0; n <= layers; n++) {
+    const [at, length] = bonsai.span(n);
+    gpu.use({ at, bytes: await read(at, length) });
     bonsai.load(n);
-    progress('Moving the weights to your GPU', n / layers);
+    progress('Moving the model to your GPU', n / layers);
     await gpu.device.queue.onSubmittedWorkDone();
   }
-  gpu.use(null);
+  gpu.use();
   progress(null);
-  return { scores: bonsai.logits(), size: bonsai.logits_size() };
+  return { name, scores: bonsai.logits(), size: bonsai.logits_size() };
 }
 
 function inline(into, text) {
@@ -93,12 +146,12 @@ async function send(text) {
   $('send').textContent = 'Stop';
   follow();
   try {
-    ready ??= start();
+    const name = $('model').value;
+    if (loaded !== name) { ready = null; loaded = name; }
+    ready ??= start(name);
     const model = await ready;
-    const longest = Number($('longest').value) || 512;
+    const longest = Number($('longest').value) || 1024;
     const heat = Number($('heat').value) || 0;
-    const keep = Number($('keep').value) || 40;
-    const penalty = Number($('penalty').value) || 1;
     const decoder = new TextDecoder();
     const asked = performance.now();
     status('Reading your message');
@@ -108,7 +161,7 @@ async function send(text) {
     let said = '';
     let count = 0;
     while (count < longest && !stopped) {
-      const bytes = bonsai.next(scores, heat, keep, penalty, Math.random());
+      const bytes = bonsai.next(scores, heat, 20, 0.8, 1.5, Math.random());
       if (!bytes.length) break;
       said += decoder.decode(bytes, { stream: true });
       count += 1;
@@ -165,5 +218,14 @@ document.querySelector('[data-theme]:not(html)').addEventListener('click', () =>
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('almide-theme', root.dataset.theme); } catch {}
 });
-globalThis.caches?.open('bonsai-1').then(c => c.match(MODEL)).then(hit => { if (hit) status('The model is already in this browser. It starts with your first message.'); }).catch(() => {});
+async function greet() {
+  if (busy || ready) return;
+  const name = $('model').value;
+  const held = await (await store())?.match(address(name)).catch(() => null);
+  status(held ? 'The model is already in this browser. It starts with your first message.' : `Your first message downloads the model: ${(MODELS[name] / 1e9).toFixed(1)} GB, kept in this browser afterwards.`);
+}
+$('model').addEventListener('change', () => { if (!busy) { ready = null; loaded = ''; $('log').replaceChildren(); document.body.classList.remove('talking'); $('clear').hidden = true; greet(); } });
+if (navigator.gpu && matchMedia('(pointer: coarse)').matches) $('model').value = '2B';
+globalThis.caches?.delete('bonsai-1').catch(() => {});
+greet();
 fetch('/stars.json').then(r => r.ok ? r.json() : null).then(d => { if (typeof d?.stars === 'number') { const c = $('gh-star-count'); c.textContent = d.stars >= 1000 ? `${(d.stars / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(d.stars); c.hidden = false; } }).catch(() => {});

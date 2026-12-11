@@ -1,6 +1,6 @@
 type Tensor = { name: String, cols: Int, rows: Int, kind: Int, at: Int }
 
-type File = { ints: Map[String, Int], floats: Map[String, Float], tokens: List[String], merges: List[String], tensors: List[Tensor] }
+type File = { ints: Map[String, Int], floats: Map[String, Float], tokens: List[String], merges: List[String], lists: Map[String, (Int, Int)], tensors: List[Tensor] }
 
 fn u32(b: Bytes, at: Int) -> Int = bytes.get_u32_le(b, at) ?? 0
 
@@ -57,6 +57,7 @@ fn parse(b: Bytes) -> Result[File, String] =
     var floats: Map[String, Float] = [:]
     var tokens: List[String] = []
     var merges: List[String] = []
+    var lists: Map[String, (Int, Int)] = [:]
     var tensors: List[Tensor] = []
     var p = 24
     for _ in 0..<u64(b, 16) {
@@ -78,6 +79,9 @@ fn parse(b: Bytes) -> Result[File, String] =
         },
         _ => (),
       }
+      if kind == 9 then {
+        lists[key] = (value + 12, u64(b, value + 4))
+      } else ()
       if key == "tokenizer.ggml.tokens" then {
         let (all, _) = texts(b, value + 12, u64(b, value + 4))
         tokens = all
@@ -106,6 +110,7 @@ fn parse(b: Bytes) -> Result[File, String] =
       floats: floats,
       tokens: tokens,
       merges: merges,
+      lists: lists,
       tensors: tensors |> list.map((t) => { ...t, at: t.at + data }),
     })
   }

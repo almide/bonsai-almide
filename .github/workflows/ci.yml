@@ -17,7 +17,7 @@ jobs:
       - name: Check every .almd file
         run: |
           fail=0
-          for f in $(git ls-files '*.almd'); do almide check "$f" > /tmp/out.txt 2>&1 || { echo "::error file=$f::almide check failed"; cat /tmp/out.txt; fail=1; }; done
+          for f in $(git ls-files '*.almd' ':!web/' ':!check/'); do almide check "$f" > /tmp/out.txt 2>&1 || { echo "::error file=$f::almide check failed"; cat /tmp/out.txt; fail=1; }; done
           exit $fail
 
   web:
@@ -30,6 +30,8 @@ jobs:
           mkdir almide-release && tar xzf almide.tar.gz --strip-components=1 -C almide-release && sudo cp almide-release/almide* /usr/local/bin/ && almide --version
       - name: Test the tokenizer and the sampling
         run: cd web && almide test src/
+      - name: The plain computation type-checks
+        run: cd check && almide check src/main.almd
       - name: The published module is the one this source builds
         run: |
           cd web && almide build src/main.almd --target wasm --host js -o /tmp/out/bonsai.wasm

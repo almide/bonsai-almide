@@ -3,7 +3,9 @@ import self.tokenizer
 import self.engine
 import self.sample
 
-type Chat = { words: tokenizer.Tokenizer, engine: engine.Engine, system: String }
+type Chat = { words: tokenizer.Tokenizer, engine: engine.Engine }
+
+var read: gguf.File? = none
 
 var chat: Chat? = none
 
@@ -16,13 +18,23 @@ local effect fn current() -> Chat = match chat {
   none => err("no model is open"),
 }
 
-effect fn open(head: Bytes) -> Int = {
+effect fn words(head: Bytes) -> List[Int] = {
   let file = gguf.parse(head)!
-  let words = tokenizer.build(file.tokens, file.merges)
-  let e = engine.open(file)!
-  chat = some({ words: words, engine: e, system: "" })
-  e.shape.layers
+  read = some(file)
+  engine.lexicon(file)!
 }
+
+effect fn open() -> Int = match read {
+  none => err("no model was read"),
+  some(file) => {
+    let words = tokenizer.build(file.tokens, file.merges)
+    let e = engine.open(file)!
+    chat = some({ words: words, engine: e })
+    ok(e.shape.layers)
+  },
+}
+
+effect fn span(n: Int) -> List[Int] = engine.span(current()!.engine, n)
 
 effect fn load(n: Int) -> Unit = {
   let c = current()!
@@ -34,22 +46,6 @@ effect fn load(n: Int) -> Unit = {
 effect fn logits() -> Int = current()!.engine.logits
 
 effect fn logits_size() -> Int = current()!.engine.shape.words * 4
-
-local fn turn(t: tokenizer.Tokenizer, who: String, text: String) -> List[Int] = [tokenizer.id(
-  t,
-  "<|im_start|>",
-)] + tokenizer.encode(t, "${who}\n${text}") + [tokenizer.id(t, "<|im_end|>")] + tokenizer.encode(
-  t,
-  "\n",
-)
-
-local fn answer(t: tokenizer.Tokenizer) -> List[Int] = [tokenizer.id(t, "<|im_start|>")] + tokenizer.encode(
-  t,
-  "assistant\n",
-) + [tokenizer.id(t, "<think>")] + tokenizer.encode(t, "\n\n") + [tokenizer.id(t, "</think>")] + tokenizer.encode(
-  t,
-  "\n\n",
-)
 
 local effect fn feed(c: Chat, ids: List[Int]) -> Unit = for id in ids {
   engine.forward(c.engine, id, list.len(past))
@@ -64,9 +60,9 @@ fn forget() -> Unit = {
 effect fn ask(system: String, text: String, longest: Int) -> Int = {
   let c = current()!
   let t = c.words
-  let question = turn(t, "user", text) + answer(t)
+  let question = tokenizer.turn(t, "user", text) + tokenizer.answer(t)
   let opening = if system == "" then []
-  else turn(t, "system", system)
+  else tokenizer.turn(t, "system", system)
   if list.len(past) + list.len(question) + longest > engine.room then forget() else ()
   let ids = if list.is_empty(past) then opening + question
   else [tokenizer.id(t, "<|im_end|>")] + tokenizer.encode(t, "\n") + question
@@ -75,9 +71,9 @@ effect fn ask(system: String, text: String, longest: Int) -> Int = {
   list.len(ids)
 }
 
-effect fn next(scores: Bytes, heat: Float, keep: Int, penalty: Float, roll: Float) -> Bytes = {
+effect fn next(scores: Bytes, heat: Float, keep: Int, share: Float, held_back: Float, roll: Float) -> Bytes = {
   let c = current()!
-  let id = sample.pick(scores, said |> list.take_end(64), heat, keep, penalty, roll)
+  let id = sample.pick(scores, said |> list.take_end(64), heat, keep, share, held_back, roll)
   if id == tokenizer.id(c.words, "<|im_end|>") or id == tokenizer.id(c.words, "<|endoftext|>") then bytes.new()
   else {
     list.push(said, id)

@@ -21,22 +21,33 @@ rare example of a 1-bit LLM running on pure CPU / pure WASM.
 
 **Talk to it: https://almide.github.io/bonsai-almide/**
 
-The page runs Bonsai 1.7B on your own GPU through WebGPU. Reading the GGUF
-file, the tokenizer, the order of the GPU work and the sampling are Almide
-([web/src](web/src)), compiled to one 69 KB WebAssembly file. The GPU kernels
-are WGSL text inside the same program. [docs/bonsai/gpu.js](docs/bonsai/gpu.js)
-passes its calls to the browser.
+The page runs [Ternary Bonsai 2](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf)
+(4B, or 2B on phones and by choice) on your own GPU through WebGPU. Reading
+the GGUF file, the tokenizer, the order of the GPU work and the sampling are
+Almide ([web/src](web/src)), compiled to one 84 KB WebAssembly file. The GPU
+kernels are WGSL text inside the same program.
+[docs/bonsai/gpu.js](docs/bonsai/gpu.js) passes its calls to the browser.
 
 ### Numbers
 
-Apple M4 Pro, Chrome, "What is the capital of Japan?":
+Apple M4 Pro, Chrome, short questions:
 
-| | First token | After that |
-|---|---|---|
-| April, CPU ([docs/cpu](docs/cpu)) | 21.4 s | 1.5 tokens/s |
-| Now, GPU | 0.16 s | 152 tokens/s |
+| | Download | First token | After that |
+|---|---|---|---|
+| 4B | 1.21 GB | 0.3 s | about 61 tokens/s |
+| 2B | 0.55 GB | 0.1 s | about 110 tokens/s |
+| April, Bonsai 1.7B on the CPU ([docs/cpu](docs/cpu)) | 0.25 GB | 21.4 s | 1.5 tokens/s |
 
-It drops to about 120 tokens/s after 750 tokens of conversation.
+### Is the arithmetic right?
+
+[check](check) computes the same model a second time, plainly, on the CPU, also
+in Almide. For the message "Hi" its best five next tokens for the 2B model are
+the GPU's, with scores that agree to three decimal places.
+
+```bash
+cd check && almide build src/main.almd --release -o check
+./check Ternary-Bonsai-2-2B-Q2_0.gguf "Hi"
+```
 
 ### Building the page
 
@@ -46,8 +57,8 @@ almide test src/
 almide build src/main.almd --target wasm --host js -o ../docs/bonsai/bonsai.wasm
 ```
 
-Serve `docs/` over HTTP (the model, 248 MB, comes from Hugging Face on the
-first message). The sections below describe the CPU version from April.
+Serve `docs/` over HTTP. The model comes from Hugging Face with the first
+message. The sections below describe the CPU version from April.
 
 ## Model
 
