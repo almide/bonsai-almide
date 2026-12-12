@@ -1,5 +1,5 @@
-import * as bonsai from '../bonsai/bonsai.js?v=8ea933eda5';
-import { reader, held } from '../models.js?v=8ea933eda5';
+import * as bonsai from '../bonsai/bonsai.js?v=b940a0885d';
+import { reader, held } from '../models.js?v=b940a0885d';
 const KEY = 'bonsai-probe';
 const out = document.getElementById('out');
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } };
@@ -54,16 +54,23 @@ document.getElementById('clear').onclick = () => { localStorage.removeItem(KEY);
 async function programs() {
   const name = await held('2B') ? '2B' : await held('4B') ? '4B' : null;
   if (!name) { note('C needs a downloaded model'); return []; }
+  note(`C ${name}: opening the file`);
   const read = await reader(name);
+  note(`C ${name}: reading 16 MB of the table of contents`);
+  const head = await read(0, 16 << 20);
+  note(`C ${name}: starting the engine`);
   const codes = [];
   let n = 0;
   const id = () => (n += 1);
   const nothing = () => {};
-  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=8ea933eda5', import.meta.url))).arrayBuffer(), {
+  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=b940a0885d', import.meta.url))).arrayBuffer(), {
     js: { gpu_shader: code => { codes.push(code); return id(); }, gpu_buffer: id, gpu_numbers: id, gpu_bind: id, gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing },
   });
-  bonsai.words(await read(0, 16 << 20));
+  note(`C ${name}: reading the table of contents (${bonsai.memoryBytes() >> 20} MB)`);
+  bonsai.words(head);
+  note(`C ${name}: building the word list (${bonsai.memoryBytes() >> 20} MB)`);
   bonsai.open();
+  note(`C ${name}: memory ${bonsai.memoryBytes() >> 20} MB`);
   note(`C ${name}: ${codes.length} programs read`);
   return codes;
 }

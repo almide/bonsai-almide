@@ -1,6 +1,6 @@
-import { bonsai, boot } from './run.js?v=8ea933eda5';
-import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=8ea933eda5';
-import { t, onLang } from './lang.js?v=8ea933eda5';
+import { bonsai, boot } from './run.js?v=b940a0885d';
+import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=b940a0885d';
+import { t, onLang } from './lang.js?v=b940a0885d';
 
 const MODEL = MODELS.find(m => m.name === (tooBig('4B') ? '2B' : '4B'));
 const MOST = 16;
