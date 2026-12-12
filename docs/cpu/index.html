@@ -80,7 +80,7 @@
 </p>
 
 <script type="module">
-import { makeWasi } from './wasi_shim.js?v=4902098ecc';
+import { makeWasi } from './wasi_shim.js?v=30d13db3a0';
 import { AutoTokenizer } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4/+esm';
 
 const $ = (id) => document.getElementById(id);
@@ -261,7 +261,7 @@ async function boot() {
   try {
     // WASM
     bootStatus('loading WASM runtime…'); bootBar(5);
-    const wasmBuf = await (await fetch('./bonsai.wasm?v=4902098ecc')).arrayBuffer();
+    const wasmBuf = await (await fetch('./bonsai.wasm?v=30d13db3a0')).arrayBuffer();
     const wasi = makeWasi({ stdout: (s) => log('[out] ' + s), stderr: (s) => log('[err] ' + s) });
     const { instance } = await WebAssembly.instantiate(wasmBuf, wasi.imports);
     wasi.setMemory(instance.exports.memory);
