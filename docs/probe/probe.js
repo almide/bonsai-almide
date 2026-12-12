@@ -1,5 +1,5 @@
-import * as bonsai from '../bonsai/bonsai.js?v=8ea933eda5';
-import { reader, held } from '../models.js?v=8ea933eda5';
+import * as bonsai from '../bonsai/bonsai.js?v=cd7324d799';
+import { reader, held } from '../models.js?v=cd7324d799';
 const KEY = 'bonsai-probe';
 const out = document.getElementById('out');
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } };
@@ -59,7 +59,7 @@ async function programs() {
   let n = 0;
   const id = () => (n += 1);
   const nothing = () => {};
-  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=8ea933eda5', import.meta.url))).arrayBuffer(), {
+  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=cd7324d799', import.meta.url))).arrayBuffer(), {
     js: { gpu_shader: code => { codes.push(code); return id(); }, gpu_buffer: id, gpu_numbers: id, gpu_bind: id, gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing },
   });
   bonsai.words(await read(0, 16 << 20));

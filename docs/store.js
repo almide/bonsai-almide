@@ -39,7 +39,36 @@ async function copy({ url, file, total, cache }) {
   }
 }
 
+let open = null;
+
+async function start(file) {
+  try {
+    const dir = await navigator.storage.getDirectory();
+    open = await (await dir.getFileHandle(file)).createSyncAccessHandle();
+    postMessage({ opened: true });
+  } catch (error) {
+    postMessage({ failed: 'nodisk' });
+  }
+}
+
+function read({ id, at, size }) {
+  try {
+    const bytes = new Uint8Array(size);
+    for (let n = 0; n < size;) {
+      const got = open.read(bytes.subarray(n, Math.min(size, n + STEP)), { at: at + n });
+      if (got <= 0) throw new Error('short');
+      n += got;
+    }
+    postMessage({ id, bytes: bytes.buffer }, [bytes.buffer]);
+  } catch (error) {
+    postMessage({ id, failed: error.message });
+  }
+}
+
 onmessage = ({ data }) => {
   if (data.stop) stop?.abort();
+  else if (data.open) start(data.open);
+  else if (data.id) read(data);
+  else if (data.close) { try { open?.close(); } catch {} open = null; postMessage({ closed: true }); }
   else copy(data);
 };
