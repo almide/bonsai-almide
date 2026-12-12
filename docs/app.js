@@ -1,7 +1,7 @@
-import { bonsai, boot } from './run.js?v=26e12d0263';
-import { markdown } from './markdown.js?v=26e12d0263';
-import { MODELS, download, held, remove, tooBig, fell, stopText } from './models.js?v=26e12d0263';
-import { t, onLang } from './lang.js?v=26e12d0263';
+import { bonsai, boot } from './run.js?v=4902098ecc';
+import { markdown } from './markdown.js?v=4902098ecc';
+import { MODELS, download, held, remove, tooBig, fell, stopText } from './models.js?v=4902098ecc';
+import { t, onLang } from './lang.js?v=4902098ecc';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
