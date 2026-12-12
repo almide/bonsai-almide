@@ -1,4 +1,4 @@
-import { t } from './lang.js?v=41c9b435a3';
+import { t } from './lang.js?v=74a0c28ae2';
 export const MODELS = [
   { name: '4B', title: 'Bonsai 4B', size: 1212103520 },
   { name: '2B', title: 'Bonsai 2B', size: 546689504 },
@@ -74,7 +74,7 @@ const readers = new Map();
 
 function fromDisk(name) {
   return new Promise((done, fail) => {
-    const worker = new Worker(new URL('./store.js?v=41c9b435a3', import.meta.url));
+    const worker = new Worker(new URL('./store.js?v=74a0c28ae2', import.meta.url));
     const waiting = new Map();
     let n = 0;
     const read = (at, size) => new Promise((ok, no) => { n += 1; waiting.set(n, { ok, no }); worker.postMessage({ id: n, at, size }); });
@@ -124,7 +124,7 @@ export async function remove(name) {
 function toDisk(name, report, signal) {
   const total = sizeOf(name);
   return new Promise((done, fail) => {
-    const worker = new Worker(new URL('./store.js?v=41c9b435a3', import.meta.url));
+    const worker = new Worker(new URL('./store.js?v=74a0c28ae2', import.meta.url));
     const end = () => { worker.terminate(); signal.removeEventListener('abort', halt); };
     const halt = () => worker.postMessage({ stop: true });
     signal.addEventListener('abort', halt);
