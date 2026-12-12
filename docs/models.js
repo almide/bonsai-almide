@@ -1,4 +1,4 @@
-import { t } from './lang.js?v=8ea933eda5';
+import { t } from './lang.js?v=ead4055c96';
 export const MODELS = [
   { name: '4B', title: 'Bonsai 4B', size: 1212103520 },
   { name: '2B', title: 'Bonsai 2B', size: 546689504 },
@@ -70,7 +70,52 @@ export async function held(name) {
   return inMemory.has(name) || Boolean(await onDisk(name)) || await inCache(name);
 }
 
+const readers = new Map();
+
+function fromDisk(name) {
+  return new Promise((done, fail) => {
+    const worker = new Worker(new URL('./store.js?v=ead4055c96', import.meta.url));
+    const waiting = new Map();
+    let n = 0;
+    const read = (at, size) => new Promise((ok, no) => { n += 1; waiting.set(n, { ok, no }); worker.postMessage({ id: n, at, size }); });
+    read.close = () => new Promise(closed => {
+      worker.onmessage = ({ data }) => { if (data.closed) { worker.terminate(); closed(); } };
+      worker.postMessage({ close: true });
+    });
+    worker.onmessage = ({ data }) => {
+      if (data.opened) done(read);
+      else if (data.id) {
+        const one = waiting.get(data.id);
+        waiting.delete(data.id);
+        if (data.bytes) one.ok(new Uint8Array(data.bytes));
+        else one.no(new Error(data.failed));
+      } else if (data.failed) { worker.terminate(); fail(new Error(data.failed)); }
+    };
+    worker.onerror = event => { event.preventDefault(); worker.terminate(); fail(new Error('nodisk')); };
+    worker.postMessage({ open: fileOf(name) });
+  });
+}
+
+async function shut(name) {
+  const open = readers.get(name);
+  readers.delete(name);
+  await open?.close();
+}
+
+function inSlices(file) {
+  return async (at, size) => {
+    const out = new Uint8Array(size);
+    for (let n = 0; n < size;) {
+      const take = Math.min(size - n, 1 << 20);
+      out.set(new Uint8Array(await file.slice(at + n, at + n + take).arrayBuffer()), n);
+      n += take;
+    }
+    return out;
+  };
+}
+
 export async function remove(name) {
+  await shut(name);
   inMemory.delete(name);
   await (await store())?.delete(address(name));
   await (await navigator.storage?.getDirectory?.().catch(() => null))?.removeEntry(fileOf(name)).catch(() => {});
@@ -79,7 +124,7 @@ export async function remove(name) {
 function toDisk(name, report, signal) {
   const total = sizeOf(name);
   return new Promise((done, fail) => {
-    const worker = new Worker(new URL('./store.js?v=8ea933eda5', import.meta.url));
+    const worker = new Worker(new URL('./store.js?v=ead4055c96', import.meta.url));
     const end = () => { worker.terminate(); signal.removeEventListener('abort', halt); };
     const halt = () => worker.postMessage({ stop: true });
     signal.addEventListener('abort', halt);
@@ -145,7 +190,14 @@ export async function reader(name) {
     if (!await onDisk(name) && await inCache(name)) await toDisk(name, () => {}, new AbortController().signal);
     const file = await onDisk(name);
     if (!file) throw new Error(t('gone'));
-    return async (at, size) => new Uint8Array(await file.slice(at, at + size).arrayBuffer());
+    if (readers.has(name)) return readers.get(name);
+    try {
+      const read = await fromDisk(name);
+      readers.set(name, read);
+      return read;
+    } catch {
+      return inSlices(file);
+    }
   }
   return async (at, size) => {
     const out = new Uint8Array(size);
