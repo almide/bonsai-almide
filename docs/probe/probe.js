@@ -1,3 +1,5 @@
+import * as bonsai from '../bonsai/bonsai.js?v=8ea933eda5';
+import { reader, held } from '../models.js?v=8ea933eda5';
 const KEY = 'bonsai-probe';
 const out = document.getElementById('out');
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } };
@@ -48,3 +50,35 @@ document.getElementById('big').onclick = async () => {
 };
 
 document.getElementById('clear').onclick = () => { localStorage.removeItem(KEY); out.textContent = '-'; };
+
+async function programs() {
+  const name = await held('2B') ? '2B' : await held('4B') ? '4B' : null;
+  if (!name) { note('C needs a downloaded model'); return []; }
+  const read = await reader(name);
+  const codes = [];
+  let n = 0;
+  const id = () => (n += 1);
+  const nothing = () => {};
+  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=8ea933eda5', import.meta.url))).arrayBuffer(), {
+    js: { gpu_shader: code => { codes.push(code); return id(); }, gpu_buffer: id, gpu_numbers: id, gpu_bind: id, gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing },
+  });
+  bonsai.words(await read(0, 16 << 20));
+  bonsai.open();
+  note(`C ${name}: ${codes.length} programs read`);
+  return codes;
+}
+
+document.getElementById('shaders').onclick = async () => {
+  const codes = await programs(); if (!codes.length) return;
+  const d = await device(); if (!d) return;
+  for (const [i, code] of codes.entries()) {
+    note(`C program ${i + 1} of ${codes.length}: module`);
+    const module = d.createShaderModule({ code });
+    const info = await module.getCompilationInfo();
+    for (const m of info.messages) note(`C program ${i + 1}: ${m.type} ${m.lineNum}:${m.linePos} ${m.message}`);
+    note(`C program ${i + 1} of ${codes.length}: pipeline`);
+    await d.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+    await d.queue.onSubmittedWorkDone();
+  }
+  note('C done');
+};
