@@ -1,11 +1,11 @@
-import { openGpu } from './bonsai/gpu.js?v=5b9519fa8c';
-import * as bonsai from './bonsai/bonsai.js?v=5b9519fa8c';
-import { reader, starting, started, step, limits } from './models.js?v=5b9519fa8c';
-import { t } from './lang.js?v=5b9519fa8c';
+import { openGpu } from './bonsai/gpu.js?v=b6112ca10e';
+import * as bonsai from './bonsai/bonsai.js?v=b6112ca10e';
+import { reader, starting, started, step, limits } from './models.js?v=b6112ca10e';
+import { t } from './lang.js?v=b6112ca10e';
 
 const HEAD = 16 << 20;
 const SHADERS = 16;
-const MODULE = new URL('./bonsai/bonsai.wasm?v=5b9519fa8c', import.meta.url);
+const MODULE = new URL('./bonsai/bonsai.wasm?v=b6112ca10e', import.meta.url);
 let gpu = null;
 
 export { bonsai };
@@ -33,10 +33,18 @@ async function open(name, progress, lost) {
   progress(t('moving'), 0);
   const module = await (await fetch(MODULE)).arrayBuffer();
   let made = 0;
+  let count = 0;
+  let total = 0;
+  let moving = false;
   const js = {
     ...gpu.js,
     gpu_shader: code => { made += 1; step('shader', made, SHADERS); return gpu.js.gpu_shader(code); },
-    gpu_buffer: size => { if (made === SHADERS) { made += 1; step('buffers'); } return gpu.js.gpu_buffer(size); },
+    gpu_buffer: size => {
+      if (made >= SHADERS && !moving) { count += 1; total += size; step('buffer', count, mb(size), mb(total)); }
+      return gpu.js.gpu_buffer(size);
+    },
+    gpu_bind: (shader, buffers) => { if (!moving) step('bind', count); return gpu.js.gpu_bind(shader, buffers); },
+    gpu_load: (id, at, size, from) => { if (!moving) step('copy', count, mb(size)); return gpu.js.gpu_load(id, at, size, from); },
   };
   await bonsai.init(module, { js });
   step('head');
@@ -45,6 +53,7 @@ async function open(name, progress, lost) {
   gpu.use({ at: 0, bytes: head });
   step('lexicon');
   const layers = bonsai.open();
+  moving = true;
   const parts = bonsai.word_parts();
   for (let n = 0; n < parts; n++) {
     step('words');
