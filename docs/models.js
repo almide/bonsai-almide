@@ -1,4 +1,4 @@
-import { t } from './lang.js';
+import { t } from './lang.js?v=691ae70b62';
 export const MODELS = [
   { name: '4B', title: 'Bonsai 4B', size: 1212103520 },
   { name: '2B', title: 'Bonsai 2B', size: 546689504 },
@@ -19,23 +19,30 @@ let version = '';
 export const starting = (name, v) => { began = performance.now(); version = v; local.set(BOOTING, name); local.set(STEP, JSON.stringify({ version, where: [], after: 0 })); };
 export const step = (...where) => local.set(STEP, JSON.stringify({ version, where, after: Math.round((performance.now() - began) / 100) / 10 }));
 export const limits = text => local.set(LIMITS, text);
+const DETAIL = 'bonsai-fell-detail';
+const details = () => { try { const kept = JSON.parse(local.get(DETAIL)); return kept && typeof kept === 'object' ? kept : {}; } catch { return {}; } };
 export function started(name) {
   local.set(BOOTING, '');
   if (tooBig(name)) local.set(TOO_BIG, JSON.stringify(list().filter(n => n !== name)));
+  const kept = details();
+  if (name in kept) { delete kept[name]; local.set(DETAIL, JSON.stringify(kept)); }
 }
 export const fell = (() => {
   const name = local.get(BOOTING);
   local.set(BOOTING, '');
   if (!MODELS.some(m => m.name === name)) return null;
   local.set(TOO_BIG, JSON.stringify([...new Set([...list(), name])]));
-  return name;
-})();
-export const fellAt = (() => {
-  if (!fell) return null;
   let kept = null;
   try { kept = JSON.parse(local.get(STEP)); } catch {}
-  return { where: kept?.where ?? null, after: kept?.after ?? null, version: kept?.version ?? null, limits: local.get(LIMITS) };
+  local.set(DETAIL, JSON.stringify({ ...details(), [name]: { where: kept?.where ?? null, after: kept?.after ?? null, version: kept?.version ?? null, limits: local.get(LIMITS) } }));
+  return name;
 })();
+export function stopText(name) {
+  const d = details()[name];
+  if (!d) return t('noTrail');
+  const [key, ...args] = d.where ?? [];
+  return [key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', d.version ? t('began', d.after, d.version) : t('noTrail'), d.limits ? t('gpuLimits', d.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
+}
 const PIECE = 64 << 20;
 const inMemory = new Map();
 
@@ -72,7 +79,7 @@ export async function remove(name) {
 function toDisk(name, report, signal) {
   const total = sizeOf(name);
   return new Promise((done, fail) => {
-    const worker = new Worker(new URL('./store.js', import.meta.url));
+    const worker = new Worker(new URL('./store.js?v=691ae70b62', import.meta.url));
     const end = () => { worker.terminate(); signal.removeEventListener('abort', halt); };
     const halt = () => worker.postMessage({ stop: true });
     signal.addEventListener('abort', halt);
