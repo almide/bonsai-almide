@@ -1,5 +1,5 @@
-import * as bonsai from '../bonsai/bonsai.js?v=ead4055c96';
-import { reader, held } from '../models.js?v=ead4055c96';
+import * as bonsai from '../bonsai/bonsai.js?v=41c9b435a3';
+import { reader, held } from '../models.js?v=41c9b435a3';
 const KEY = 'bonsai-probe';
 const out = document.getElementById('out');
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } };
@@ -63,7 +63,7 @@ async function programs() {
   let n = 0;
   const id = () => (n += 1);
   const nothing = () => {};
-  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=ead4055c96', import.meta.url))).arrayBuffer(), {
+  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=41c9b435a3', import.meta.url))).arrayBuffer(), {
     js: { gpu_shader: code => { codes.push(code); return id(); }, gpu_buffer: id, gpu_numbers: id, gpu_bind: id, gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing },
   });
   note(`C ${name}: reading the table of contents (${bonsai.memoryBytes() >> 20} MB)`);
@@ -88,4 +88,36 @@ document.getElementById('shaders').onclick = async () => {
     await d.queue.onSubmittedWorkDone();
   }
   note('C done');
+};
+
+const model = async () => await held('2B') ? '2B' : await held('4B') ? '4B' : null;
+
+document.getElementById('rounds').onclick = async () => {
+  const name = await model(); if (!name) { note('D needs a downloaded model'); return; }
+  const read = await reader(name);
+  const head = await read(0, 16 << 20);
+  const begun = performance.now();
+  const ms = () => Math.round(performance.now() - begun);
+  let calls = 0;
+  const id = what => () => { calls += 1; if (calls % 4 === 0) note(`D ${ms()} ms ${what} ${calls}`); return calls; };
+  const nothing = () => {};
+  const wasm = await (await fetch(new URL('../bonsai/bonsai.wasm?v=41c9b435a3', import.meta.url))).arrayBuffer();
+  for (let round = 1; round <= 3; round++) {
+    note(`D round ${round} at ${ms()} ms: start`);
+    await bonsai.init(wasm, { js: { gpu_shader: id('program'), gpu_buffer: id('buffer'), gpu_numbers: id('numbers'), gpu_bind: id('bind'), gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing } });
+    note(`D round ${round} at ${ms()} ms: table of contents`);
+    bonsai.words(head);
+    note(`D round ${round} at ${ms()} ms: word list and engine`);
+    bonsai.open();
+    note(`D round ${round} at ${ms()} ms: done`);
+  }
+  note('D done');
+};
+
+document.getElementById('worker').onclick = async () => {
+  const name = await model(); if (!name) { note('E needs a downloaded model'); return; }
+  const worker = new Worker(new URL('./engine.js?v=41c9b435a3', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }) => note(`E ${data}`);
+  worker.onerror = event => note(`E error ${event.message}`);
+  worker.postMessage({ file: `bonsai-2-${name}.gguf`, wasm: new URL('../bonsai/bonsai.wasm?v=41c9b435a3', import.meta.url).href });
 };
