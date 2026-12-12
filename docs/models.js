@@ -1,4 +1,4 @@
-import { t } from './lang.js?v=691ae70b62';
+import { t } from './lang.js?v=5b9519fa8c';
 export const MODELS = [
   { name: '4B', title: 'Bonsai 4B', size: 1212103520 },
   { name: '2B', title: 'Bonsai 2B', size: 546689504 },
@@ -79,7 +79,7 @@ export async function remove(name) {
 function toDisk(name, report, signal) {
   const total = sizeOf(name);
   return new Promise((done, fail) => {
-    const worker = new Worker(new URL('./store.js?v=691ae70b62', import.meta.url));
+    const worker = new Worker(new URL('./store.js?v=5b9519fa8c', import.meta.url));
     const end = () => { worker.terminate(); signal.removeEventListener('abort', halt); };
     const halt = () => worker.postMessage({ stop: true });
     signal.addEventListener('abort', halt);
