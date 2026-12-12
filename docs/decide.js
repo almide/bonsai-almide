@@ -1,6 +1,6 @@
-import { bonsai, boot } from './run.js';
-import { MODELS, download, held, tooBig, fell, fellAt } from './models.js';
-import { t, onLang } from './lang.js';
+import { bonsai, boot } from './run.js?v=691ae70b62';
+import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=691ae70b62';
+import { t, onLang } from './lang.js?v=691ae70b62';
 
 const MODEL = MODELS.find(m => m.name === (tooBig('4B') ? '2B' : '4B'));
 const MOST = 16;
@@ -293,13 +293,13 @@ $('theme').addEventListener('click', () => {
   try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
 function notice() {
-  if (!fell) return;
-  const title = MODELS.find(m => m.name === fell).title;
-  const other = MODEL.name !== fell ? MODEL.title : null;
-  const [key, ...args] = fellAt?.where ?? [];
+  const name = fell ?? (tooBig(MODEL.name) ? MODEL.name : null);
+  if (!name) return;
+  const title = MODELS.find(m => m.name === name).title;
+  const other = MODEL.name !== name ? MODEL.title : null;
   let p = $('fell');
   if (!p) { p = el('p', 'warn'); p.id = 'fell'; $('models').before(p); }
-  p.textContent = [t('fell', title, other), key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', fellAt?.version ? t('began', fellAt.after, fellAt.version) : t('noTrail'), fellAt?.limits ? t('gpuLimits', fellAt.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
+  p.textContent = [fell ? t('fell', title, other) : `${title}: ${t('tooBigNote')}`, stopText(name)].join(document.documentElement.lang === 'en' ? ' ' : '');
 }
 
 function caution() {

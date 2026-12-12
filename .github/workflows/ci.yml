@@ -36,7 +36,5 @@ jobs:
         run: |
           mkdir -p /tmp/out && cd web && almide build src/main.almd --target wasm --host js -o /tmp/out/bonsai.wasm
           for f in bonsai.wasm bonsai.js bonsai.d.ts; do cmp "/tmp/out/$f" "../docs/bonsai/$f"; done
-      - name: The pages load the module under its own hash, so a stale copy is never mixed in
-        run: |
-          v=$(sha256sum docs/bonsai/bonsai.wasm | cut -c1-10)
-          test "$(grep -o 'v=[0-9a-f]*' docs/run.js | sort -u)" = "v=$v"
+      - name: Every page loads its files under one version made from their contents, so a stale copy is never mixed in
+        run: python3 scripts/stamp.py --check

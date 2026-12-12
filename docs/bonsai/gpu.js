@@ -24,7 +24,7 @@ export async function openGpu() {
       gpu_load: (id, at, size, from) => {
         const part = held.find(p => from >= p.at && from + size <= p.at + p.bytes.length);
         if (!part) throw new Error('The model file ends too early.');
-        device.queue.writeBuffer(things[id], at, part.bytes, from - part.at, size);
+        device.queue.writeBuffer(things[id], at, part.bytes.subarray(from - part.at, from - part.at + size));
       },
       gpu_bind: (shader, buffers) => put(device.createBindGroup({ layout: things[shader].getBindGroupLayout(0), entries: buffers.split(' ').map((id, binding) => ({ binding, resource: { buffer: things[id] } })) })),
       gpu_run: (shader, bind, groups) => {

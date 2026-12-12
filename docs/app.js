@@ -1,7 +1,7 @@
-import { bonsai, boot } from './run.js';
-import { markdown } from './markdown.js';
-import { MODELS, download, held, remove, tooBig, fell, fellAt } from './models.js';
-import { t, onLang } from './lang.js';
+import { bonsai, boot } from './run.js?v=691ae70b62';
+import { markdown } from './markdown.js?v=691ae70b62';
+import { MODELS, download, held, remove, tooBig, fell, stopText } from './models.js?v=691ae70b62';
+import { t, onLang } from './lang.js?v=691ae70b62';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -158,7 +158,7 @@ async function draw() {
     radio.addEventListener('change', () => { if (!busy) { choose(m.name); draw(); } });
     const words = el('span');
     words.append(el('b', '', m.title), el('span', '', t(`about${m.name}`)));
-    if (tooBig(m.name)) words.append(el('span', 'warn', t('tooBigNote')));
+    if (tooBig(m.name)) words.append(el('span', 'warn', [t('tooBigNote'), stopText(m.name)].join(document.documentElement.lang === 'en' ? ' ' : '')));
     pick.append(radio, words);
     row.append(pick);
     const side = el('div', 'side');
@@ -212,8 +212,7 @@ function notice() {
   const other = chosen && chosen !== fell ? MODELS.find(m => m.name === chosen).title : MODELS.find(m => !tooBig(m.name))?.title;
   let p = $('fell');
   if (!p) { p = el('p', 'warn'); p.id = 'fell'; $('models').before(p); }
-  const [key, ...args] = fellAt?.where ?? [];
-  p.textContent = [t('fell', title, other), key ? t('stoppedAt', t(`at_${key}`, ...args)) : '', fellAt?.version ? t('began', fellAt.after, fellAt.version) : t('noTrail'), fellAt?.limits ? t('gpuLimits', fellAt.limits) : ''].filter(Boolean).join(document.documentElement.lang === 'en' ? ' ' : '');
+  p.textContent = [t('fell', title, other), stopText(fell)].join(document.documentElement.lang === 'en' ? ' ' : '');
 }
 
 function starters() {
