@@ -20,41 +20,40 @@
 </head>
 <body>
 <header>
-  <h1 translate="no">bonsai-almide</h1>
+  <a class="brand" href="./" translate="no" data-t-label="home">bonsai-almide</a>
+  <nav class="pages" aria-label="Pages"><a href="./" aria-current="page" data-t="pageChat">Chat</a><a href="decide/" data-t="pageDecide">Decide</a></nav>
 </header>
 <main>
   <section class="talk" aria-label="Conversation">
     <div class="hello" id="hello">
-      <h2 data-t="hello">What shall we talk about?</h2>
-      <p data-t="helloText">Bonsai runs on your own GPU, so nothing you type leaves your machine. Choose a model; it is downloaded once and kept in this browser.</p>
+      <h2 class="title" data-t="hello">What shall we talk about?</h2>
+      <p class="lead" data-t="helloText">Bonsai runs on your own GPU, so nothing you type leaves your machine. Choose a model; it is downloaded once and kept in this browser.</p>
       <ul class="models" id="models" aria-label="Models"></ul>
-      <ul class="starters" id="starters" hidden>
-      </ul>
+      <ul class="chips" id="starters" hidden></ul>
     </div>
     <div class="log" id="log" role="log" aria-live="polite"></div>
     <div class="dock">
       <div class="load" id="load" hidden><span id="load-text"></span><progress id="load-bar" max="1" value="0"></progress></div>
-      <form id="form">
+      <form class="composer" id="form">
         <textarea id="text" rows="1" placeholder="" data-t-label="message" aria-label="Your message" disabled></textarea>
-        <button type="submit" id="send" disabled data-t="send">Send</button>
+        <button type="submit" class="btn btn-primary" id="send" disabled data-t="send">Send</button>
       </form>
       <div class="under">
         <p id="status"></p>
-        <button type="button" class="quiet" id="clear" hidden data-t="newTalk">New conversation</button>
-        <a class="quiet" href="decide/" data-t="decideLink">Decide</a>
-        <a class="quiet" href="https://github.com/almide/bonsai-almide" data-t="how">How it works</a>
-        <details class="settings"><summary data-t="settings">Settings</summary>
+        <button type="button" class="link" id="clear" hidden data-t="newTalk">New conversation</button>
+        <a class="link" href="https://github.com/almide/bonsai-almide" data-t="how">How it works</a>
+        <details class="settings"><summary class="link" data-t="settings">Settings</summary>
           <div>
-            <label><span data-t="instructions">Instructions</span><textarea id="system" rows="4" placeholder="Optional" data-t-hint="optional">You are Bonsai, a helpful assistant. Reply in the language of the user's latest message. A short or vague question is about your previous answer. If the user asks what you said in another language, translate your previous answer into that language.</textarea></label>
-            <label><span data-t="heat">Temperature</span><input id="heat" type="number" value="0.7" min="0" max="2" step="0.1"></label>
-            <label><span data-t="longest">Longest answer</span><input id="longest" type="number" value="1024" min="16" max="2048" step="16"></label>
-            <button type="button" class="quiet" id="theme" data-t="theme">Switch between light and dark</button>
+            <label><span data-t="instructions">Instructions</span><textarea class="field" id="system" rows="4" placeholder="Optional" data-t-hint="optional">You are Bonsai, a helpful assistant. Reply in the language of the user's latest message. A short or vague question is about your previous answer. If the user asks what you said in another language, translate your previous answer into that language.</textarea></label>
+            <label><span data-t="heat">Temperature</span><input class="field" id="heat" type="number" value="0.7" min="0" max="2" step="0.1"></label>
+            <label><span data-t="longest">Longest answer</span><input class="field" id="longest" type="number" value="1024" min="16" max="2048" step="16"></label>
+            <button type="button" class="link" id="theme" data-t="theme">Switch between light and dark</button>
           </div>
         </details>
       </div>
     </div>
   </section>
 </main>
-<script type="module" src="app.js?v=4902098ecc"></script>
+<script type="module" src="app.js?v=6b88f52d6a"></script>
 </body>
 </html>

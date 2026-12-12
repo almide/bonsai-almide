@@ -1,6 +1,6 @@
-import { bonsai, boot } from './run.js?v=4902098ecc';
-import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=4902098ecc';
-import { t, onLang } from './lang.js?v=4902098ecc';
+import { bonsai, boot } from './run.js?v=6b88f52d6a';
+import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=6b88f52d6a';
+import { t, onLang } from './lang.js?v=6b88f52d6a';
 
 const MODEL = MODELS.find(m => m.name === (tooBig('4B') ? '2B' : '4B'));
 const MOST = 16;
@@ -14,6 +14,7 @@ let ready = null;
 let here = false;
 let loading = null;
 let busy = false;
+let method = 'choice';
 let example = null;
 let shown = null;
 let failure = null;
@@ -31,6 +32,7 @@ const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart
 const digest = async bytes => hex(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 16);
 const percent = x => `${(x * 100).toFixed(1)} %`;
 const whole = x => `${Math.round(x * 100)} %`;
+const top = xs => xs.indexOf(Math.max(...xs));
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEPT)) ?? []; } catch { return []; } };
 const keep = list => { try { localStorage.setItem(KEPT, JSON.stringify(list.slice(-100))); } catch {} };
 
@@ -48,7 +50,7 @@ function drawModel() {
     bar.setAttribute('aria-label', t('downloading', MODEL.title));
     row.append(label, side, bar);
     side.append(el('span', 'state', t('of', size(MODEL.size * loading.part), size(MODEL.size))));
-    const stop = el('button', '', t('cancel'));
+    const stop = el('button', 'link', t('cancel'));
     stop.type = 'button';
     stop.addEventListener('click', () => loading?.stop.abort());
     side.append(stop);
@@ -57,7 +59,7 @@ function drawModel() {
     side.append(el('span', 'state', t('downloaded', size(MODEL.size))));
   } else {
     row.append(label, side);
-    const get = el('button', 'get', t('download', size(MODEL.size)));
+    const get = el('button', 'btn btn-primary', t('download', size(MODEL.size)));
     get.type = 'button';
     get.addEventListener('click', fetchModel);
     side.append(get);
@@ -88,15 +90,15 @@ async function fetchModel() {
 
 function option(text = '') {
   const item = el('li');
-  const input = el('input');
+  const input = el('input', 'field');
   input.value = text;
-  input.required = true;
-  input.dataset.tLabel = 'option';
-  input.setAttribute('aria-label', t('option'));
-  const drop = el('button', 'quiet', t('remove'));
+  input.required = method !== 'yesno';
+  input.dataset.tLabel = method === 'score' ? 'level' : 'option';
+  input.setAttribute('aria-label', t(input.dataset.tLabel));
+  const drop = el('button', 'link', t('remove'));
   drop.type = 'button';
   drop.dataset.t = 'remove';
-  drop.addEventListener('click', () => { if ($('options').children.length > 2) { item.remove(); limits(); example = null; } });
+  drop.addEventListener('click', () => { if ($('options').children.length > 2) { item.remove(); limits(); example = null; marks(); } });
   item.append(input, drop);
   $('options').append(item);
   limits();
@@ -109,26 +111,66 @@ function limits() {
   for (const b of $('options').querySelectorAll('button')) b.hidden = n <= 2;
 }
 
+function shape() {
+  const yesno = method === 'yesno';
+  $('choices').hidden = yesno;
+  $('yesno').hidden = !yesno;
+  $('choices').classList.toggle('score', method === 'score');
+  $('choices-title').dataset.t = method === 'score' ? 'levels' : 'options';
+  $('choices-title').textContent = t($('choices-title').dataset.t);
+  $('more').dataset.t = method === 'score' ? 'moreLevel' : 'more';
+  $('more').textContent = t($('more').dataset.t);
+  for (const input of $('options').querySelectorAll('input')) {
+    input.required = !yesno;
+    input.dataset.tLabel = method === 'score' ? 'level' : 'option';
+    input.setAttribute('aria-label', t(input.dataset.tLabel));
+  }
+  for (const r of document.querySelectorAll('input[name=method]')) r.checked = r.value === method;
+}
+
+const ofMethod = m => t('examples').map((e, k) => [e, k]).filter(([e]) => e[0] === m);
+
 function fill(k) {
-  const [, facts, question, options] = t('examples')[k];
+  const [m, , facts, question, options] = t('examples')[k];
+  method = m;
   $('facts').value = facts;
   $('question').value = question;
   $('options').replaceChildren();
-  for (const o of options) option(o);
+  for (const o of options ?? ['', '']) option(o);
   example = k;
   shown = null;
   failure = null;
+  shape();
+  examples();
   drawAnswer();
 }
 
+function marks() {
+  for (const b of $('examples').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.k) === example));
+}
+
 function examples() {
-  const buttons = t('examples').map(([name], k) => {
-    const b = el('button', 'quiet', name);
+  $('examples').replaceChildren(...ofMethod(method).map(([[, name], k]) => {
+    const item = el('li');
+    const b = el('button', 'chip', name);
     b.type = 'button';
+    b.dataset.k = String(k);
     b.addEventListener('click', () => fill(k));
-    return b;
-  });
-  $('examples').replaceChildren(t('try'), ...buttons);
+    item.append(b);
+    return item;
+  }));
+  marks();
+}
+
+function pick(m) {
+  if (m === method) return;
+  if (example !== null || !$('facts').value.trim()) { fill(ofMethod(m)[0][1]); return; }
+  method = m;
+  if (m !== 'yesno' && $('options').children.length < 2) { $('options').replaceChildren(); option(); option(); }
+  shown = null;
+  shape();
+  examples();
+  drawAnswer();
 }
 
 async function start() {
@@ -145,10 +187,56 @@ async function reading(model, facts, question, options) {
 
 const fingerprint = (facts, question, options) => digest(new TextEncoder().encode(JSON.stringify({ model: MODEL.name, facts, question, options })));
 
+const asked = (m, question) => m === 'score' ? question + t('scoreSuffix') : question;
+const choices = m => m === 'yesno' ? [t('yes'), t('no')] : [...$('options').querySelectorAll('input')].map(i => i.value.trim());
+
 function fact(title, text, mark) {
   const item = el('li', mark);
   item.append(el('b', '', title), el('span', '', text));
   return item;
+}
+
+function bars(options, shares, best) {
+  const list = el('ol', 'bars');
+  options.forEach((o, i) => {
+    const row = el('li', i === best ? 'best' : '');
+    const meter = el('span', 'meter');
+    meter.style.setProperty('--share', String(shares[i]));
+    row.append(el('span', 'name', o), el('span', 'share', percent(shares[i])), meter);
+    list.append(row);
+  });
+  return list;
+}
+
+function gauge(p, rule) {
+  const box = el('div', 'gauge');
+  const track = el('div', 'track');
+  track.style.setProperty('--lo', String(1 - rule));
+  track.style.setProperty('--hi', String(rule));
+  const dot = el('span', 'dot');
+  dot.style.setProperty('--p', String(1 - p));
+  track.append(dot);
+  const ends = el('div', 'ends');
+  ends.append(el('span', '', `${t('yes')} 100 %`), el('span', '', t('band', whole(1 - rule), whole(rule))), el('span', '', `${t('no')} 100 %`));
+  box.append(el('b', 'num', t('pYes', percent(p))), track, ends);
+  return box;
+}
+
+function scale(options, shares, best) {
+  const box = el('div', 'scale');
+  const list = el('ol');
+  options.forEach((o, i) => {
+    const item = el('li', i === best ? 'best' : '');
+    const col = el('span', 'col');
+    const bar = el('i');
+    bar.style.setProperty('--share', String(shares[i]));
+    col.append(bar);
+    item.append(el('span', 'num', percent(shares[i])), col, el('span', '', o));
+    list.append(item);
+  });
+  const at = shares.reduce((sum, p, i) => sum + p * i, 0);
+  box.append(list, el('p', 'exp num', t('expected', (at + 1).toFixed(2))));
+  return box;
 }
 
 function drawAnswer() {
@@ -157,35 +245,36 @@ function drawAnswer() {
     return;
   }
   if (!shown) { $('answer').replaceChildren(); return; }
-  const { options, shares, rule, took, input, result, results } = shown;
-  const best = shares.indexOf(Math.max(...shares));
-  const own = shares[best] >= rule;
+  const { kind, options, shares, rule, took, input, result, results, order } = shown;
+  const best = top(shares);
+  const steady = !order || order.held !== false;
+  const own = shares[best] >= rule && steady;
   const box = el('div', own ? 'verdict own' : 'verdict ask');
-  box.append(el('span', 'what', own ? t('decided') : t('askPerson')), el('b', '', options[best]), el('span', 'sure', own ? t('sure', percent(shares[best])) : t('under', percent(shares[best]), whole(rule))));
-  const list = el('ol', 'bars');
-  options.forEach((o, i) => {
-    const row = el('li', i === best ? 'best' : '');
-    const bar = el('span', 'bar');
-    bar.style.setProperty('--share', String(shares[i]));
-    row.append(el('span', 'name', o), el('span', 'share', percent(shares[i])), bar);
-    list.append(row);
-  });
+  const why = !steady ? t('orderBroke', order.moved) : own ? t('sure', percent(shares[best])) : t('under', percent(shares[best]), whole(rule));
+  box.append(el('span', 'what', own ? t('decided') : t('askPerson')), el('b', '', options[best]), el('span', 'sure', why));
+  const view = kind === 'yesno' ? gauge(shares[0], rule) : kind === 'score' ? scale(options, shares, best) : bars(options, shares, best);
   const alike = results.filter(r => r === result).length;
   const done = results.length === READINGS;
-  const same = done
-    ? fact(t('same'), alike === READINGS ? t('identical', READINGS) : t('matched', alike, READINGS), alike === READINGS ? 'held' : 'broke')
-    : fact(t('same'), results.length === 1 ? t('again', READINGS - 1) : t('againAt', results.length - 1, READINGS - 1));
   const proof = el('ul', 'proof');
-  proof.append(same, fact(t('once'), t('onceText', (took / 1000).toFixed(2), options.length)), fact(t('print'), t('printText', input, result)));
-  $('answer').replaceChildren(box, list, proof);
+  proof.append(done
+    ? fact(t('same'), alike === READINGS ? t('identical', READINGS) : t('matched', alike, READINGS), alike === READINGS ? 'held' : 'broke')
+    : fact(t('same'), results.length === 1 ? t('again', READINGS - 1) : t('againAt', results.length - 1, READINGS - 1)));
+  if (order) proof.append(order.held === undefined ? fact(t('orderTitle'), t('orderReading')) : fact(t('orderTitle'), order.held ? t('orderHeld', order.moved) : t('orderBroke', order.moved), order.held ? 'held' : 'broke'));
+  proof.append(fact(t('once'), t('onceText', (took / 1000).toFixed(2), options.length)));
+  const print = fact(t('print'), t('printText', input, result));
+  print.classList.add('mono');
+  proof.append(print);
+  $('answer').replaceChildren(box, view, proof);
 }
 
 async function decide() {
+  const kind = method;
   const facts = $('facts').value.trim();
-  const question = $('question').value.trim();
-  const options = [...$('options').querySelectorAll('input')].map(i => i.value.trim());
+  const question = asked(kind, $('question').value.trim());
+  const options = choices(kind);
   if (options.some(o => !o)) return;
   const rule = Number($('rule').value);
+  const both = $('orders').checked;
   busy = true;
   shown = null;
   failure = null;
@@ -196,15 +285,23 @@ async function decide() {
     status('readingNow');
     const first = await reading(model, facts, question, options);
     const input = await fingerprint(facts, question, options);
-    shown = { options, shares: first.shares, rule, took: first.took, input, result: first.result, results: [first.result] };
+    shown = { kind, options, shares: first.shares, rule, took: first.took, input, result: first.result, results: [first.result], order: both ? {} : null };
     drawAnswer();
     for (let k = 1; k < READINGS; k++) {
       shown.results.push((await reading(model, facts, question, options)).result);
       drawAnswer();
     }
-    const best = first.shares.indexOf(Math.max(...first.shares));
+    if (both) {
+      const back = (await reading(model, facts, question, options.slice().reverse())).shares.slice().reverse();
+      const moved = Math.max(...first.shares.map((p, i) => Math.abs(p - back[i])));
+      shown.order = { held: top(back) === top(first.shares), moved: (moved * 100).toFixed(1) };
+      shown.shares = first.shares.map((p, i) => (p + back[i]) / 2);
+      drawAnswer();
+    }
+    const best = top(shown.shares);
+    const own = shown.shares[best] >= rule && shown.order?.held !== false;
     const list = kept();
-    list.push({ when: new Date().toISOString(), model: MODEL.name, facts, question, options, rule, decision: options[best], sure: first.shares[best], own: first.shares[best] >= rule, input, result: first.result, shares: first.shares });
+    list.push({ when: new Date().toISOString(), model: MODEL.name, method: kind, facts, question, options, rule, decision: options[best], sure: shown.shares[best], own, input, result: first.result, shares: shown.shares, order: shown.order });
     keep(list);
     draw();
     status('readOnGpu');
@@ -251,7 +348,7 @@ function draw() {
   $('record').hidden = list.length === 0;
   const rows = list.slice().reverse().map(entry => {
     const row = el('tr');
-    const again = el('button', 'quiet', t('replay'));
+    const again = el('button', 'link', t('replay'));
     again.type = 'button';
     again.addEventListener('click', () => replay(entry));
     const go = el('td');
@@ -283,8 +380,9 @@ $('save').addEventListener('click', () => {
   URL.revokeObjectURL(link.href);
 });
 $('clear').addEventListener('click', () => { keep([]); replays.clear(); draw(); });
-$('more').addEventListener('click', () => { example = null; option().focus(); });
-$('ask').addEventListener('input', e => { if (e.target.id !== 'rule') example = null; });
+$('more').addEventListener('click', () => { example = null; marks(); option().focus(); });
+$('methods').addEventListener('change', e => { if (e.target.name === 'method') pick(e.target.value); });
+$('ask').addEventListener('input', e => { if (['facts', 'question'].includes(e.target.id) || e.target.closest('#options')) { example = null; marks(); } });
 $('ask').addEventListener('submit', e => { e.preventDefault(); if (!busy && here) decide(); });
 $('theme').addEventListener('click', () => {
   const root = document.documentElement;
@@ -292,6 +390,7 @@ $('theme').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('bonsai-theme', root.dataset.theme); } catch {}
 });
+
 function notice() {
   const name = fell ?? (tooBig(MODEL.name) ? MODEL.name : null);
   if (!name) return;
@@ -312,8 +411,8 @@ function caution() {
 
 onLang(() => {
   notice();
-  examples();
   if (example !== null && !shown && !busy) fill(example);
+  else { shape(); examples(); }
   drawModel();
   drawAnswer();
   draw();
@@ -322,7 +421,6 @@ onLang(() => {
 
 caution();
 notice();
-examples();
 fill(0);
 draw();
 here = await held(MODEL.name);
