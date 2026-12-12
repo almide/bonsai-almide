@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GPU memory probe</title>
+<style>
+body { font: 17px/1.6 system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 1.5rem; background: #fff; color: #111; }
+button { font: inherit; padding: .6rem 1rem; margin: .3rem .3rem .3rem 0; border: 1px solid #111; background: #fff; border-radius: .4rem; }
+pre { white-space: pre-wrap; background: #f3f3f3; padding: 1rem; border-radius: .4rem; }
+</style>
+</head>
+<body>
+<h1>GPU memory probe</h1>
+<p>Takes room on the GPU step by step and writes how far it got before each step. If the page stops, open it again: the last line shows where. 少しずつ GPU に場所を取り、どこまで取れたかを残します。ページが落ちたら開き直してください。</p>
+<button id="small" type="button">A: 16 MB ずつ</button>
+<button id="big" type="button">B: 大きい 1 つ</button>
+<button id="clear" type="button">記録を消す</button>
+<pre id="out"></pre>
+<script type="module" src="probe.js?v=f45ca3e50c"></script>
+</body>
+</html>
