@@ -1,11 +1,11 @@
-import { openGpu } from './bonsai/gpu.js?v=b6112ca10e';
-import * as bonsai from './bonsai/bonsai.js?v=b6112ca10e';
-import { reader, starting, started, step, limits } from './models.js?v=b6112ca10e';
-import { t } from './lang.js?v=b6112ca10e';
+import { openGpu } from './bonsai/gpu.js?v=f45ca3e50c';
+import * as bonsai from './bonsai/bonsai.js?v=f45ca3e50c';
+import { reader, starting, started, step, limits } from './models.js?v=f45ca3e50c';
+import { t } from './lang.js?v=f45ca3e50c';
 
 const HEAD = 16 << 20;
 const SHADERS = 16;
-const MODULE = new URL('./bonsai/bonsai.wasm?v=b6112ca10e', import.meta.url);
+const MODULE = new URL('./bonsai/bonsai.wasm?v=f45ca3e50c', import.meta.url);
 let gpu = null;
 
 export { bonsai };
