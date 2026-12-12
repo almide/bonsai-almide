@@ -1,4 +1,4 @@
-import * as bonsai from '../bonsai/bonsai.js?v=6b88f52d6a';
+import * as bonsai from '../bonsai/bonsai.js?v=30d13db3a0';
 
 onmessage = async ({ data }) => {
   const begun = performance.now();

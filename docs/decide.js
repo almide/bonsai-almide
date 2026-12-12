@@ -1,6 +1,6 @@
-import { bonsai, boot } from './run.js?v=6b88f52d6a';
-import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=6b88f52d6a';
-import { t, onLang } from './lang.js?v=6b88f52d6a';
+import { bonsai, boot } from './run.js?v=30d13db3a0';
+import { MODELS, download, held, tooBig, fell, stopText } from './models.js?v=30d13db3a0';
+import { t, onLang } from './lang.js?v=30d13db3a0';
 
 const MODEL = MODELS.find(m => m.name === (tooBig('4B') ? '2B' : '4B'));
 const MOST = 16;
@@ -18,9 +18,13 @@ let method = 'choice';
 let example = null;
 let shown = null;
 let failure = null;
+let warm = false;
+let work = null;
+let fresh = false;
 const replays = new Map();
 
 function progress(text, part) {
+  if (work) { work.text = text; work.part = part; drawWork(); }
   $('load').hidden = text === null;
   if (text === null) return;
   $('load-text').textContent = text;
@@ -125,7 +129,8 @@ function shape() {
     input.dataset.tLabel = method === 'score' ? 'level' : 'option';
     input.setAttribute('aria-label', t(input.dataset.tLabel));
   }
-  for (const r of document.querySelectorAll('input[name=method]')) r.checked = r.value === method;
+  for (const b of $('methods').querySelectorAll('[data-method]')) b.setAttribute('aria-selected', String(b.dataset.method === method));
+  $('method-text').textContent = t(`m_${method}Text`);
 }
 
 const ofMethod = m => t('examples').map((e, k) => [e, k]).filter(([e]) => e[0] === m);
@@ -174,8 +179,36 @@ function pick(m) {
 }
 
 async function start() {
-  ready ??= boot(MODEL.name, progress, () => { ready = null; status('lostDecide'); });
+  ready ??= boot(MODEL.name, progress, () => { ready = null; warm = false; status('lostDecide'); }).then(model => { warm = true; return model; });
   return ready;
+}
+
+function drawWork() {
+  const box = $('work');
+  box.hidden = !work;
+  if (!work) { box.replaceChildren(); return; }
+  const { steps, at, text, part } = work;
+  const inner = steps[at] === 'load' && typeof part === 'number' ? part : 0.5;
+  const bar = el('progress');
+  bar.max = 1;
+  bar.value = Math.min(1, (at + inner) / steps.length);
+  const list = el('ol', 'steps');
+  steps.forEach((key, i) => {
+    const item = el('li', i < at ? 'done' : i === at ? 'now' : '');
+    if (i === at) item.append(el('span', 'spin'));
+    item.append(t(`w_${key}`));
+    list.append(item);
+  });
+  box.replaceChildren(bar, list);
+  if (steps[at] === 'load' && text) box.append(el('p', 'muted num', text));
+}
+
+function advance() {
+  if (!work) return;
+  work.at += 1;
+  work.text = null;
+  work.part = undefined;
+  drawWork();
 }
 
 async function reading(model, facts, question, options) {
@@ -239,7 +272,13 @@ function scale(options, shares, best) {
   return box;
 }
 
+function view(name) {
+  for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === name));
+  for (const v of document.querySelectorAll('.view')) v.hidden = v.dataset.view !== name;
+}
+
 function drawAnswer() {
+  $('answer-empty').hidden = Boolean(shown || failure || work);
   if (failure) {
     $('answer').replaceChildren(el('p', 'wrong', failure === 'nogpu' ? t('nogpu') : failure));
     return;
@@ -249,9 +288,10 @@ function drawAnswer() {
   const best = top(shares);
   const steady = !order || order.held !== false;
   const own = shares[best] >= rule && steady;
-  const box = el('div', own ? 'verdict own' : 'verdict ask');
+  const pending = busy && (shown.order ? shown.order.held === undefined : false);
+  const box = el('div', pending ? 'verdict pending' : own ? 'verdict own' : 'verdict ask');
   const why = !steady ? t('orderBroke', order.moved) : own ? t('sure', percent(shares[best])) : t('under', percent(shares[best]), whole(rule));
-  box.append(el('span', 'what', own ? t('decided') : t('askPerson')), el('b', '', options[best]), el('span', 'sure', why));
+  box.append(el('span', 'what', pending ? t('checking') : own ? t('decided') : t('askPerson')), el('b', '', options[best]), el('span', 'sure', why));
   const view = kind === 'yesno' ? gauge(shares[0], rule) : kind === 'score' ? scale(options, shares, best) : bars(options, shares, best);
   const alike = results.filter(r => r === result).length;
   const done = results.length === READINGS;
@@ -264,6 +304,8 @@ function drawAnswer() {
   const print = fact(t('print'), t('printText', input, result));
   print.classList.add('mono');
   proof.append(print);
+  $('answer').classList.toggle('fresh', fresh);
+  fresh = false;
   $('answer').replaceChildren(box, view, proof);
 }
 
@@ -278,26 +320,35 @@ async function decide() {
   busy = true;
   shown = null;
   failure = null;
+  work = { steps: [...(warm ? [] : ['load']), 'first', ...(both ? ['order'] : []), 'again'], at: 0, text: null, part: undefined };
+  drawWork();
+  view('answer');
+  if (matchMedia('(max-width: 899px)').matches) document.querySelector('.side-pane').scrollIntoView({ behavior: 'smooth' });
   drawAnswer();
   drawModel();
   try {
     const model = await start();
+    if (work.steps[0] === 'load') advance();
     status('readingNow');
     const first = await reading(model, facts, question, options);
+    advance();
     const input = await fingerprint(facts, question, options);
+    fresh = true;
     shown = { kind, options, shares: first.shares, rule, took: first.took, input, result: first.result, results: [first.result], order: both ? {} : null };
     drawAnswer();
-    for (let k = 1; k < READINGS; k++) {
-      shown.results.push((await reading(model, facts, question, options)).result);
-      drawAnswer();
-    }
     if (both) {
       const back = (await reading(model, facts, question, options.slice().reverse())).shares.slice().reverse();
       const moved = Math.max(...first.shares.map((p, i) => Math.abs(p - back[i])));
       shown.order = { held: top(back) === top(first.shares), moved: (moved * 100).toFixed(1) };
       shown.shares = first.shares.map((p, i) => (p + back[i]) / 2);
       drawAnswer();
+      advance();
     }
+    for (let k = 1; k < READINGS; k++) {
+      shown.results.push((await reading(model, facts, question, options)).result);
+      drawAnswer();
+    }
+    advance();
     const best = top(shown.shares);
     const own = shown.shares[best] >= rule && shown.order?.held !== false;
     const list = kept();
@@ -309,6 +360,9 @@ async function decide() {
     failed(error);
   } finally {
     busy = false;
+    work = null;
+    drawWork();
+    drawAnswer();
     drawModel();
   }
 }
@@ -345,7 +399,9 @@ async function replay(entry) {
 
 function draw() {
   const list = kept();
-  $('record').hidden = list.length === 0;
+  $('record-empty').hidden = list.length > 0;
+  for (const e of $('record').querySelectorAll('.scroll, .tools')) e.hidden = list.length === 0;
+  $('count').textContent = list.length ? String(list.length) : '';
   const rows = list.slice().reverse().map(entry => {
     const row = el('tr');
     const again = el('button', 'link', t('replay'));
@@ -381,7 +437,8 @@ $('save').addEventListener('click', () => {
 });
 $('clear').addEventListener('click', () => { keep([]); replays.clear(); draw(); });
 $('more').addEventListener('click', () => { example = null; marks(); option().focus(); });
-$('methods').addEventListener('change', e => { if (e.target.name === 'method') pick(e.target.value); });
+$('methods').addEventListener('click', e => { const b = e.target.closest('[data-method]'); if (b) pick(b.dataset.method); });
+$('views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) view(b.dataset.view); });
 $('ask').addEventListener('input', e => { if (['facts', 'question'].includes(e.target.id) || e.target.closest('#options')) { example = null; marks(); } });
 $('ask').addEventListener('submit', e => { e.preventDefault(); if (!busy && here) decide(); });
 $('theme').addEventListener('click', () => {
@@ -426,3 +483,11 @@ draw();
 here = await held(MODEL.name);
 drawModel();
 if (!navigator.gpu) { failure = 'nogpu'; drawAnswer(); }
+else if (here && !fell) {
+  const prepare = () => {
+    if (ready || busy) return;
+    status('warming');
+    start().then(() => { if (!busy && said === 'warming') status(null); }, () => { ready = null; progress(null); if (said === 'warming') status(null); });
+  };
+  (window.requestIdleCallback ?? (f => setTimeout(f, 300)))(prepare);
+}

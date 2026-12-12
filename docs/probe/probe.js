@@ -1,5 +1,5 @@
-import * as bonsai from '../bonsai/bonsai.js?v=6b88f52d6a';
-import { reader, held } from '../models.js?v=6b88f52d6a';
+import * as bonsai from '../bonsai/bonsai.js?v=30d13db3a0';
+import { reader, held } from '../models.js?v=30d13db3a0';
 const KEY = 'bonsai-probe';
 const out = document.getElementById('out');
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } };
@@ -63,7 +63,7 @@ async function programs() {
   let n = 0;
   const id = () => (n += 1);
   const nothing = () => {};
-  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=6b88f52d6a', import.meta.url))).arrayBuffer(), {
+  await bonsai.init(await (await fetch(new URL('../bonsai/bonsai.wasm?v=30d13db3a0', import.meta.url))).arrayBuffer(), {
     js: { gpu_shader: code => { codes.push(code); return id(); }, gpu_buffer: id, gpu_numbers: id, gpu_bind: id, gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing },
   });
   note(`C ${name}: reading the table of contents (${bonsai.memoryBytes() >> 20} MB)`);
@@ -101,7 +101,7 @@ document.getElementById('rounds').onclick = async () => {
   let calls = 0;
   const id = what => () => { calls += 1; if (calls % 4 === 0) note(`D ${ms()} ms ${what} ${calls}`); return calls; };
   const nothing = () => {};
-  const wasm = await (await fetch(new URL('../bonsai/bonsai.wasm?v=6b88f52d6a', import.meta.url))).arrayBuffer();
+  const wasm = await (await fetch(new URL('../bonsai/bonsai.wasm?v=30d13db3a0', import.meta.url))).arrayBuffer();
   for (let round = 1; round <= 3; round++) {
     note(`D round ${round} at ${ms()} ms: start`);
     await bonsai.init(wasm, { js: { gpu_shader: id('program'), gpu_buffer: id('buffer'), gpu_numbers: id('numbers'), gpu_bind: id('bind'), gpu_set: nothing, gpu_load: nothing, gpu_run: nothing, gpu_submit: nothing, gpu_free: nothing } });
@@ -116,10 +116,10 @@ document.getElementById('rounds').onclick = async () => {
 
 document.getElementById('worker').onclick = async () => {
   const name = await model(); if (!name) { note('E needs a downloaded model'); return; }
-  const worker = new Worker(new URL('./engine.js?v=6b88f52d6a', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./engine.js?v=30d13db3a0', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => note(`E ${data}`);
   worker.onerror = event => note(`E error ${event.message}`);
-  worker.postMessage({ file: `bonsai-2-${name}.gguf`, wasm: new URL('../bonsai/bonsai.wasm?v=6b88f52d6a', import.meta.url).href });
+  worker.postMessage({ file: `bonsai-2-${name}.gguf`, wasm: new URL('../bonsai/bonsai.wasm?v=30d13db3a0', import.meta.url).href });
 };
 
 const leb = n => { const out = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; out.push(b); } while (n); return out; };
