@@ -44,6 +44,8 @@ let pair = 36
 
 let most = 262144
 
+fn space(n: Int) -> Int = gpu_buffer(n * 4)
+
 fn groups(n: Int) -> Int = (n + 63) / 64
 
 fn op(shader: Int, buffers: List[Int], n: Int) -> Op = {
@@ -179,7 +181,6 @@ fn open(file: gguf.File) -> Result[Engine, String] = {
   let step = gpu_numbers(0, 0, 0)
   let turns = signs(file)!
   let words = room_for_weights(tensor(file, "token_embd.weight")!)
-  let room_for = (n) => gpu_buffer(n * 4)
   let full = s.heads * s.dim
   let wide = [
     s.width,
@@ -187,15 +188,15 @@ fn open(file: gguf.File) -> Result[Engine, String] = {
     s.inner,
     s.cells * 128
   ] |> list.fold(0, (a, b) => int.max(a, b))
-  let h = room_for(s.width)
-  let o = room_for(s.width)
+  let h = space(s.width)
+  let o = space(s.width)
   ok({
     file: file,
     shape: s,
     sh: sh,
     step: step,
     signs: turns,
-    logits: room_for(s.words),
+    logits: space(s.words),
     ops: [
       op(
         sh.embed,
@@ -221,24 +222,24 @@ fn open(file: gguf.File) -> Result[Engine, String] = {
     ],
     words: words,
     h: h,
-    h2: room_for(s.width),
-    x: room_for(s.width),
-    s: room_for(wide),
-    sums: room_for(wide * 4),
-    mix: room_for((s.pairs * 2 + s.cells) * 128),
-    slid: room_for((s.pairs * 2 + s.cells) * 128),
-    z: room_for(s.cells * 128),
-    rates: room_for(s.cells * 2),
-    q: room_for(full * 2),
-    k: room_for(s.shared * s.dim),
-    kn: room_for(s.shared * s.dim),
-    v: room_for(s.shared * s.dim),
-    a: room_for(full),
-    b: room_for(full),
+    h2: space(s.width),
+    x: space(s.width),
+    s: space(wide),
+    sums: space(wide * 4),
+    mix: space((s.pairs * 2 + s.cells) * 128),
+    slid: space((s.pairs * 2 + s.cells) * 128),
+    z: space(s.cells * 128),
+    rates: space(s.cells * 2),
+    q: space(full * 2),
+    k: space(s.shared * s.dim),
+    kn: space(s.shared * s.dim),
+    v: space(s.shared * s.dim),
+    a: space(full),
+    b: space(full),
     o: o,
-    g: room_for(s.inner),
-    u: room_for(s.inner),
-    f: room_for(s.inner),
+    g: space(s.inner),
+    u: space(s.inner),
+    f: space(s.inner),
   })
 }
 

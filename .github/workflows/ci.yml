@@ -36,5 +36,7 @@ jobs:
         run: |
           mkdir -p /tmp/out && cd web && almide build src/main.almd --target wasm --host js -o /tmp/out/bonsai.wasm
           for f in bonsai.wasm bonsai.js bonsai.d.ts; do cmp "/tmp/out/$f" "../docs/bonsai/$f"; done
+      - name: The module makes no tail call into a host import (iOS 27 Safari stops the page on one)
+        run: python3 scripts/no-tail-import.py docs/bonsai/bonsai.wasm
       - name: Every page loads its files under one version made from their contents, so a stale copy is never mixed in
         run: python3 scripts/stamp.py --check
