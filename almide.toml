@@ -4,4 +4,7 @@ version = "0.1.0"
 description = "Bonsai 1-bit LLM inference in Almide — AOT compiled, native + WASM"
 
 [dependencies]
-nn = { git = "https://github.com/almide/nn", tag = "v0.2.1" }
+nn = { git = "https://github.com/almide-graphics/nn", tag = "v0.2.1" }
+
+[trust]
+owners = ["github.com/almide-graphics"]
