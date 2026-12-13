@@ -1,7 +1,8 @@
 [package]
 name = "bonsai"
-version = "0.1.0"
+version = "0.1.1"
 description = "Bonsai 1-bit LLM inference in Almide — AOT compiled, native + WASM"
+repository = "https://github.com/almide/bonsai-almide"
 
 [dependencies]
 nn = { git = "https://github.com/almide-graphics/nn", tag = "v0.2.1" }
